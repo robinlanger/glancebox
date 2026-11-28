@@ -81,6 +81,17 @@ jobs:
           fi
           echo "$out"
           echo "$out" | grep -q "No module named 'pytest'"
+      - name: Build add-on image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: addon
+          load: true
+          push: false
+          tags: glancebox:ci-addon
+          cache-from: type=gha
+      - name: "Add-on image: hands /config to pwuser and drops root"
+        run: tools/check-addon-image.sh glancebox:ci-addon glancebox:ci
 
   audit:
     runs-on: ubuntu-24.04

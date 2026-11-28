@@ -20,6 +20,7 @@ built by this repository:
 
 ```sh
 gh attestation verify oci://ghcr.io/robinlanger/glancebox:X.Y.Z --repo robinlanger/glancebox
+gh attestation verify oci://ghcr.io/robinlanger/glancebox-addon:X.Y.Z --repo robinlanger/glancebox
 gh attestation verify glancebox-ultra-X.Y.Z.bin --repo robinlanger/glancebox
 ```
 
@@ -35,6 +36,7 @@ Glance Box is built for a home network. These are design decisions, not vulnerab
 - The device page shows the server address to everyone in your home network, because opening the page needs no password. If the address contains a user name and password (`http://user:password@host`), they are visible there too, so a server address should not carry credentials that matter anywhere else. (The display itself no longer shows them.)
 - The setup portal (`GlanceBox-XXXX`) is an open Wi-Fi network only as long as no update password is set (first setup). After that its Wi-Fi uses WPA2 with the update password as the Wi-Fi password. It only opens when no Wi-Fi is configured or the saved network is unreachable, and changing an existing setup there also needs the current update password.
 - The setup portal library (WiFiManager) shows the saved Wi-Fi name on its page without escaping it. Only someone who can join the setup Wi-Fi can set that name.
+- The **Home Assistant add-on image** starts as root for one step: it makes the add-on's own config folder writable for the server's user. It then runs the server and Chromium as the unprivileged user `pwuser`, without Linux capabilities and with no-new-privileges. The Docker image never runs as root.
 - Tokens for pages (Home Assistant, AI providers) belong in `.env`, not in `config.yaml`.
 - **Chromium** renders the pages with only an allowlist of environment variables, so it does not inherit tokens or keys. Its sandbox is tried at start, but Docker's default seccomp profile and the Home Assistant add-on usually do not allow it; Chromium then runs without a sandbox and the server logs one warning. A process running as the same user can still read the server's own start environment (`/proc/<pid>/environ`), which only the sandbox prevents.
 

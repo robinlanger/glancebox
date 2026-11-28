@@ -35,17 +35,23 @@ file. A release is a `vX.Y.Z` tag; the `release` workflow does the rest.
 6. **Tag only from a green `main`.** Merge first, wait for CI on `main`, then tag that commit:
    `git switch main && git pull && git tag vX.Y.Z && git push origin vX.Y.Z`. The tag must equal `v$(cat VERSION)`,
    otherwise the workflow fails before building anything.
-7. **Note the smoketest result in the release notes.** When the workflow has created the release,
+7. **Check that the add-on image is public.** Right after the workflow, check that the add-on
+   image can be pulled without a login:
+   `docker logout ghcr.io && docker manifest inspect ghcr.io/robinlanger/glancebox-addon:X.Y.Z`.
+   A new GHCR package may be created private; then set it to public in the package settings on
+   GitHub, otherwise the Home Assistant add-on cannot be installed or updated.
+8. **Note the smoketest result in the release notes.** When the workflow has created the release,
    edit it and append a line such as
    `Smoketest: PASS on GeekMagic SmallTV Ultra, previous = vPREV, 24 h soak OK (YYYY-MM-DD)`.
-8. Optionally, run the smoketest once more with the **published** `.bin` (check it against the
+9. Optionally, run the smoketest once more with the **published** `.bin` (check it against the
    `.md5`/`.sha256` files first).
-9. **Check the build attestations** of the published image and firmware:
+10. **Check the build attestations** of the published images and firmware:
 
-   ```sh
-   gh attestation verify oci://ghcr.io/robinlanger/glancebox:X.Y.Z --repo robinlanger/glancebox
-   gh attestation verify glancebox-ultra-X.Y.Z.bin --repo robinlanger/glancebox
-   ```
+    ```sh
+    gh attestation verify oci://ghcr.io/robinlanger/glancebox:X.Y.Z --repo robinlanger/glancebox
+    gh attestation verify oci://ghcr.io/robinlanger/glancebox-addon:X.Y.Z --repo robinlanger/glancebox
+    gh attestation verify glancebox-ultra-X.Y.Z.bin --repo robinlanger/glancebox
+    ```
 
 ### First release (no previous release exists)
 
@@ -74,9 +80,12 @@ reboot into the new image from no reboot, and it refuses to run.
 3. Builds the Docker image for `linux/amd64` and `linux/arm64` and pushes
    `ghcr.io/robinlanger/glancebox:<ver>` and `:latest`. A version with a suffix such as
    `0.7.0-beta.1` is a pre-release: it gets only `:<ver>`, never `:latest`.
-4. Creates signed build provenance attestations (`actions/attest-build-provenance`) for the
-   pushed image (stored in GHCR next to it) and for `glancebox-ultra-<ver>.bin`.
-5. Runs `gh release create` with the three firmware files and the `CHANGELOG.md` section
+4. Builds the Dockerfile stage `addon` (the Home Assistant add-on image) for the same platforms
+   and pushes `ghcr.io/robinlanger/glancebox-addon:<ver>`, never `:latest` (the add-on always
+   asks for its own version).
+5. Creates signed build provenance attestations (`actions/attest-build-provenance`) for both
+   pushed images (stored in GHCR next to them) and for `glancebox-ultra-<ver>.bin`.
+6. Runs `gh release create` with the three firmware files and the `CHANGELOG.md` section
    (with `--prerelease` for a suffixed version, so it is never shown as the latest release).
 
 Before building, the workflow also fails if a GitHub release for the tag already exists, so a
