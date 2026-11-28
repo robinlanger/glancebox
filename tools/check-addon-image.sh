@@ -124,4 +124,8 @@ run image inspect -f '{{json .Config.Healthcheck.Test}}' "$A"
 [ "$RC" -eq 0 ] || fail 11
 case "$OUT" in *glancebox-addon-entrypoint*) ;; *) fail 11 ;; esac
 
+# 12: the add-on image keeps the server as its default command (ENTRYPOINT resets the inherited CMD).
+run image inspect -f '{{json .Config.Cmd}}' "$A"
+expect 12 '["python","-m","glancebox","serve"]'
+
 echo PASS

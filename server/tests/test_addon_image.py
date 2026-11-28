@@ -44,6 +44,17 @@ def test_addon_stage_starts_through_the_entrypoint():
     assert "RUN " not in a          # no packages, nothing built as root
 
 
+def test_addon_stage_keeps_the_server_command():
+    # ENTRYPOINT in a stage resets the CMD inherited from its base: without its own CMD the
+    # entrypoint gets no command and the add-on does not start.
+    runtime_cmd = [line for line in stages()["runtime"].splitlines() if line.startswith("CMD ")]
+    assert runtime_cmd == ['CMD ["python", "-m", "glancebox", "serve"]']
+    lines = stages()["addon"].splitlines()
+    assert [line for line in lines if line.startswith("CMD ")] == runtime_cmd
+    assert lines.index(runtime_cmd[0]) > next(
+        i for i, line in enumerate(lines) if line.startswith("ENTRYPOINT "))
+
+
 def test_test_stage_still_builds_on_runtime():
     assert stages()["test"].splitlines()[0].strip() == "FROM runtime AS test"
 

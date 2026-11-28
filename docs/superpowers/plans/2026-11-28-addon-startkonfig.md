@@ -236,6 +236,7 @@ def test_ci_checks_the_addon_image():
   | 9 | `docker inspect -f '{{.Config.User}}\|{{json .Config.Entrypoint}}' D` | `pwuser\|null` |
   | 10 | `D` with `--cap-drop ALL --security-opt no-new-privileges`, command `id -un` | `pwuser` |
   | 11 | `docker inspect -f '{{json .Config.Healthcheck.Test}}' A` | contains `glancebox-addon-entrypoint` |
+  | 12 | `docker inspect -f '{{json .Config.Cmd}}' A` | `["python","-m","glancebox","serve"]` (added in fix round 1: `ENTRYPOINT` resets the inherited `CMD`) |
 
   If a case cannot be expressed as written on the Docker version at hand (for example the `readonly` tmpfs option), keep the intent, change the mechanics, and say so in the report.
 
