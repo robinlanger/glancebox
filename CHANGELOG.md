@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/). Firmware and server share one version (`VERSION`).
 
+## [Unreleased]
+
+### Fixed
+
+- The Home Assistant add-on could not save its starter `config.yaml` on Home Assistant OS: the
+  Supervisor creates the add-on's config folder as root, and the add-on runs as an unprivileged
+  user. The add-on image (new Dockerfile stage `addon`) now starts through an entrypoint that
+  hands that one folder to the unprivileged user and then drops root for good before the server
+  starts. The standalone Docker image is unchanged.
+
+  Checked with unit tests only (Dockerfile stage and entrypoint script). The image has not been
+  built yet and the fix is not checked on Home Assistant OS.
+
 ## [0.8.1]
 
 ### Added
