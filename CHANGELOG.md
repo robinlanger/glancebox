@@ -4,6 +4,66 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/). Firmware and server share one version (`VERSION`).
 
+## [0.8.2]
+
+Fix for the Home Assistant add-on: on Home Assistant OS it could not save its starter
+`config.yaml`. The add-on now uses its own image, `ghcr.io/robinlanger/glancebox-addon`: the same
+content as the Docker image plus an entrypoint that makes the add-on's config folder writable
+(see Fixed). The Docker image `ghcr.io/robinlanger/glancebox` and `docker-compose.yml` are
+unchanged. The firmware is unchanged from 0.8.1 apart from its version number; there was no
+smoketest on hardware and no 24 h soak for this release.
+
+Not tried before the release: the update of an installed store add-on to 0.8.2 (new image name).
+That the Supervisor grants add-on containers the capabilities the entrypoint needs, and that it
+handles a changed image name on update, was read from the Supervisor's source. Of the first, only its
+effect was seen on the test VM (the entrypoint handed the folder over, see below).
+
+### Changed
+
+- Add-on web UI: the footer adds "The add-on creates the file on its first start." (left out when
+  the file could not be saved), and the note shown in that case names the add-on's config folder
+  (`/app_configs/…_glancebox/`, older versions: `/addon_configs/…`) instead of File editor and
+  points to the starter content below it. Checked with unit tests; not seen in Home Assistant.
+- The Home Assistant guide (English and German) and the add-on's documentation now describe the
+  starter `config.yaml` as created by the add-on on its first start (from 0.8.2); an empty folder
+  is the exception, with the starter content in the web UI to create the file by hand. The add-on
+  documentation's "Security" section names the one step the add-on image runs as root.
+
+### Fixed
+
+- The Home Assistant add-on could not save its starter `config.yaml` on Home Assistant OS: the
+  Supervisor creates the add-on's config folder as root, and the add-on runs as an unprivileged
+  user. The add-on image (new Dockerfile stage `addon`) now starts through an entrypoint that
+  hands that one folder to the unprivileged user and then drops root for good before the server
+  starts. The standalone Docker image is unchanged.
+
+  Checked with unit tests (Dockerfile stage and entrypoint script) and with
+  `tools/check-addon-image.sh` on a Linux Docker host (Docker 29.10, amd64): all 12 cases passed,
+  among them: the process runs as `pwuser` with no capabilities and `NoNewPrivs: 1`; without
+  `SUPERVISOR_TOKEN`, or with `/config` as a symlink, nothing is chowned; started as root with
+  `--cap-drop ALL` the container exits before the command runs; the default image still runs as
+  `pwuser` without an entrypoint.
+
+  Checked on 2026-11-29 on the project's Home Assistant OS test VM (Home Assistant OS 18.4,
+  Supervisor 2026.11.0, Core 2026.11.2, amd64) with this branch built as a local add-on:
+  - First start with the empty, root-owned config folder: the Log tab shows
+    `wrote starter playlist to /config/config.yaml` and no `cannot write` line. The file is in
+    the add-on's config folder with the starter content; folder and file belong to the add-on's
+    user (uid 1001), not to root.
+  - `/healthz` and `/api/v1/frame` on the display port answer (`image/jpeg`); the log shows
+    `Chromium sandbox enabled`.
+  - The file edited as root from Terminal & SSH is not overwritten after a restart (same
+    checksum, no `wrote starter playlist` line).
+  - A `config.yaml` created by hand as root (mode 644, one `clock` page): the add-on starts
+    with it and a frame is served; owner, mode and content stay unchanged.
+
+  The first VM run found a bug that the image checks had missed (the `addon` stage lost the
+  server command because it sets its own entrypoint); it is fixed and the runs above are from the
+  fixed image. Not checked: the process's user and capabilities inside the add-on on the VM
+  (only on the Docker host above), the web UI of the add-on, the update of an installed store
+  add-on to 0.8.2 (new image name), a Raspberry Pi/arm64, File editor and Studio Code Server, a
+  real display.
+
 ## [0.8.1]
 
 ### Added

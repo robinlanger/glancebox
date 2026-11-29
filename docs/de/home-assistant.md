@@ -87,14 +87,17 @@ Reiter **Konfiguration** des File editor aus und starte den File editor neu (im 
 selbst noch nicht ausprobiert; den Ordner haben wir in Terminal & SSH geprüft).
 
 1. Öffne `/app_configs/<id>_glancebox/` in deinem Editor.
-    - **Der Ordner ist leer:** Das Add-on konnte die Startdatei nicht speichern. So war es unter
-      Home Assistant OS 18.4. Der Reiter Protokoll zeigt `cannot write /config/config.yaml
-      ([Errno 13] Permission denied: ...); using a temporary starter playlist`, und die
-      Oberfläche zeigt den Startinhalt unter „Start config.yaml with this content“. Leg in diesem
-      Ordner eine neue Datei `config.yaml` an und füge den Inhalt ein.
-    - **`config.yaml` ist da:** Das Add-on hat sie beim ersten Start mit den Starter-Seiten
-      angelegt. Der Reiter Protokoll zeigt bei diesem Start `wrote starter playlist to
-      /config/config.yaml`.
+    - **`config.yaml` ist da:** Ab Version 0.8.2 legt das Add-on sie beim ersten Start mit den
+      Starter-Seiten an. Der Reiter Protokoll zeigt bei diesem Start
+      `wrote starter playlist to /config/config.yaml` (gesehen unter Home Assistant OS 18.4).
+    - **Der Ordner ist leer:** Versionen bis 0.8.1 konnten die Datei unter Home Assistant OS
+      nicht speichern. Aktualisiere das Add-on und starte es neu. Zeigt der Reiter Protokoll
+      dann immer noch `cannot write /config/config.yaml (...); using a temporary starter
+      playlist`, zeigt die Oberfläche den Startinhalt unter „Start config.yaml with this
+      content“: Leg in diesem Ordner eine neue Datei `config.yaml` an und füge den Inhalt ein.
+
+    Eine `config.yaml`, die du selbst angelegt hast, überschreibt oder ändert das Add-on nie.
+
 2. Ändere die Seiten. Eine typische erste Playlist: die Uhr, das Wetter und ein paar Entitäten
    deines Home Assistant (ersetze die Entitäts-IDs durch deine eigenen):
 
@@ -261,7 +264,7 @@ Starte das Add-on nach jeder Änderung an einem Geheimnis neu.
 | --- | --- | --- |
 | Das Add-on stoppt gleich nach dem Starten | Ein Fehler in der `config.yaml` | Öffne den Reiter **Protokoll**. Seine letzte Zeile nennt das Problem, zum Beispiel `pages[2] (homeassistant): ...`, `pages[0] (clok): unknown page type; available: ...`, `pages[0].api_key: environment variable OCTOPRINT_KEY is not set` (das Geheimnis fehlt im Reiter Konfiguration) oder `refresh must be at least ...`. Ein YAML-Fehler (zum Beispiel falsche Einrückung) beginnt mit `/config/config.yaml: invalid YAML:` und braucht ein paar Zeilen mit Zeile und Spalte. Behebe es und starte das Add-on wieder. |
 | Eine Änderung wirkt nicht | Das Add-on wurde nicht neu gestartet | Starte das Add-on nach jeder Änderung an der `config.yaml` oder an einem Geheimnis neu. |
-| Die `config.yaml` ist nicht zu finden | Die Datei liegt im Konfigurationsordner des Add-ons, nicht im Konfigurationsordner von Home Assistant | Schau in `/app_configs/<id>_glancebox/` (ältere Versionen: `/addon_configs/<id>_glancebox/`). Der File editor ist auf den Konfigurationsordner von Home Assistant beschränkt, solange seine Option „Enforce basepath“ an ist. Ist der Ordner leer, leg die `config.yaml` mit dem Startinhalt aus der Oberfläche an (Schritt 4). |
+| Die `config.yaml` ist nicht zu finden | Die Datei liegt im Konfigurationsordner des Add-ons, nicht im Konfigurationsordner von Home Assistant | Schau in `/app_configs/<id>_glancebox/` (ältere Versionen: `/addon_configs/<id>_glancebox/`). Der File editor ist auf den Konfigurationsordner von Home Assistant beschränkt, solange seine Option „Enforce basepath“ an ist. Ist der Ordner leer, siehe Schritt 4. |
 | Das Display zeigt nichts, oder die Oberfläche zeigt weiter „Waiting for your display“ | Das Display hat eine falsche Adresse | Prüf die Adresse im Display: `http://`, die IP-Adresse von Home Assistant, Port 8090. Display und Home Assistant müssen im selben Netzwerk sein. Öffne `http://192.168.1.x:8090/healthz` im Browser: Es antwortet mit einer Zeile JSON, die mit `{"version":` und der Versionsnummer beginnt. Wenn nicht, erreicht auch das Display das Add-on nicht. |
 | `http://192.168.1.x:8090/` zeigt im Browser `{"detail":"Not Found"}` | Alles in Ordnung | Die Übersicht gibt es nur in der Oberfläche des Add-ons in Home Assistant. Port 8090 bedient nur das Display. Zum Prüfen öffne `/healthz`. |
 | Die Oberfläche meldet „The server address could not be determined“ | Der Port des Add-ons ist abgeschaltet | Öffne im Add-on den Reiter **Konfiguration**, Abschnitt **Netzwerk**, und trag für den Display-Port einen Port ein (8090). Speichere und starte das Add-on neu. |

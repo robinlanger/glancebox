@@ -46,5 +46,18 @@ RUN pip install --no-cache-dir --break-system-packages --require-hashes \
     -r /app/server/requirements-dev.lock
 USER pwuser
 
+# `docker build --target addon`: the image the Home Assistant add-on uses (published as
+# ghcr.io/robinlanger/glancebox-addon). It starts as root only so the entrypoint can hand the
+# add-on's config folder to pwuser; the entrypoint then drops to pwuser for good.
+FROM runtime AS addon
+USER root
+COPY --chmod=0755 docker/addon-entrypoint.sh /usr/local/bin/glancebox-addon-entrypoint
+ENTRYPOINT ["/usr/local/bin/glancebox-addon-entrypoint"]
+# ENTRYPOINT resets the CMD inherited from `runtime`: set the server command again.
+CMD ["python", "-m", "glancebox", "serve"]
+# Docker runs the health check as the image's user (root here): send it through the entrypoint.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD ["/usr/local/bin/glancebox-addon-entrypoint", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8080/healthz', timeout=4)"]
+
 # Default target: the runtime image without test tools.
 FROM runtime

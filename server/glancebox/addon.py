@@ -260,6 +260,7 @@ def addon_setup(environ: MutableMapping[str, str], config_path: Path,
     path, own = ensure_config(config_path, fallback_dir)
     note = None if own else (
         f"The starter playlist could not be saved to {config_path}, so it runs from a temporary "
-        "copy. Create config.yaml in the add-on's config folder (File editor) to keep your pages.")
+        "copy. Create config.yaml in the add-on's config folder (/app_configs/…_glancebox/, "
+        "older versions: /addon_configs/…) with the content below to keep your pages.")
     defaults = ha_defaults(info, merged)
     return AddonSetup(path, defaults, connect_url(token, get=get), note, environ=merged)

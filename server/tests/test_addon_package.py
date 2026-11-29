@@ -36,7 +36,7 @@ def test_addon_schema_matches_secret_fields():
 def test_addon_permissions():
     c = addon_config()
     assert c["slug"] == "glancebox"
-    assert c["image"] == "ghcr.io/robinlanger/glancebox"
+    assert c["image"] == "ghcr.io/robinlanger/glancebox-addon"
     assert c["arch"] == ["amd64", "aarch64"]
     assert c["startup"] == "application"
     assert c["init"] is True

@@ -25,10 +25,11 @@ Step-by-step guide with examples and troubleshooting:
    Home Assistant versions: `/addon_configs/…`). You need an editor from the official App store
    for this, for example File editor, Studio Code Server or Terminal & SSH. File editor's
    documentation says its option "Enforce basepath" (on by default) limits it to Home
-   Assistant's own config folder; switch it off first (not yet tried in File editor itself). If
-   the folder is empty (on Home Assistant OS 18.4 the add-on could not save the starter file
-   there), the web UI shows the starter content: create `config.yaml` with it. The add-on reads
-   the file only at start, so restart it after every change.
+   Assistant's own config folder; switch it off first (not yet tried in File editor itself). From
+   version 0.8.2 the add-on creates the file with the starter pages on its first start. If the
+   folder is empty anyway, the web UI shows the starter content: create `config.yaml` with it. A
+   `config.yaml` you created yourself is never overwritten. The add-on reads the file only at
+   start, so restart it after every change.
 
 All page types and options: <https://robinlanger.github.io/glancebox/templates/>.
 
@@ -91,12 +92,16 @@ More problems and their fixes:
   pushed data with the push key. Keep it in your LAN; do not forward it to the internet.
 - The overview with previews is only in the add-on's web UI, behind your Home Assistant login.
 - **Chromium** (which renders the pages) does not get the Home Assistant access token or your
-  secrets in its environment. It tries to run with its sandbox; where the add-on container does
-  not allow that (usually the case), it runs without it and the log says so once. This does not
+  secrets in its environment. It tries to run with its sandbox; where the container does not
+  allow that, it runs without it and the log says so once. On the Home Assistant OS test VM
+  (amd64), version 0.8.2 logged the sandbox as enabled. This does not
   make untrusted web pages safe: only add `url` pages you trust.
 - **What pages can reach:** pages cannot reach the Supervisor or other Home Assistant internals.
   A `url` page may load everything from its own host, so it may show another add-on by its host
   name (for example `url: http://a0d7b954-grafana:3000/`).
+- **Starts as root for one step:** the add-on image first makes the add-on's own
+  config folder writable for the server's user. It then runs the server and Chromium as the
+  unprivileged user `pwuser`, without Linux capabilities and with no-new-privileges.
 - The limits of these protections are listed in
   [SECURITY.md](https://github.com/robinlanger/glancebox/blob/main/SECURITY.md), including that
   without the sandbox the server's start environment stays readable to other processes of the
