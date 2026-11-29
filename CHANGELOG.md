@@ -15,8 +15,8 @@ smoketest on hardware and no 24 h soak for this release.
 
 Not tried before the release: the update of an installed store add-on to 0.8.2 (new image name).
 That the Supervisor grants add-on containers the capabilities the entrypoint needs, and that it
-handles a changed image name on update, was read from the Supervisor's source; only the first of
-the two was seen on the test VM (the entrypoint handed the folder over, see below).
+handles a changed image name on update, was read from the Supervisor's source. Of the first, only its
+effect was seen on the test VM (the entrypoint handed the folder over, see below).
 
 ### Changed
 

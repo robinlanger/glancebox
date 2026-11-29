@@ -35,11 +35,14 @@ file. A release is a `vX.Y.Z` tag; the `release` workflow does the rest.
 6. **Tag only from a green `main`.** Merge first, wait for CI on `main`, then tag that commit:
    `git switch main && git pull && git tag vX.Y.Z && git push origin vX.Y.Z`. The tag must equal `v$(cat VERSION)`,
    otherwise the workflow fails before building anything.
-7. **Check that the add-on image is public.** Right after the workflow, check that the add-on
+7. **Check that the add-on image is public.** The store offers the new add-on version as soon
+   as it is on `main`, and installs and updates fail until the image can be pulled. So merge,
+   tag and this check happen in one sitting. Right after the workflow, check that the add-on
    image can be pulled without a login:
    `docker logout ghcr.io && docker manifest inspect ghcr.io/robinlanger/glancebox-addon:X.Y.Z`.
-   A new GHCR package may be created private; then set it to public in the package settings on
-   GitHub, otherwise the Home Assistant add-on cannot be installed or updated.
+   A new GHCR package (as `glancebox-addon` is with 0.8.2) may be created private. Expect that,
+   and set it to public in the package settings on GitHub right after the first release
+   workflow.
 8. **Note the smoketest result in the release notes.** When the workflow has created the release,
    edit it and append a line such as
    `Smoketest: PASS on GeekMagic SmallTV Ultra, previous = vPREV, 24 h soak OK (YYYY-MM-DD)`.

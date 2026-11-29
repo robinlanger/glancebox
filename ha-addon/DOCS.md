@@ -92,8 +92,9 @@ More problems and their fixes:
   pushed data with the push key. Keep it in your LAN; do not forward it to the internet.
 - The overview with previews is only in the add-on's web UI, behind your Home Assistant login.
 - **Chromium** (which renders the pages) does not get the Home Assistant access token or your
-  secrets in its environment. It tries to run with its sandbox; where the add-on container does
-  not allow that (usually the case), it runs without it and the log says so once. This does not
+  secrets in its environment. It tries to run with its sandbox; where the container does not
+  allow that, it runs without it and the log says so once. On the Home Assistant OS test VM
+  (amd64), version 0.8.2 logged the sandbox as enabled. This does not
   make untrusted web pages safe: only add `url` pages you trust.
 - **What pages can reach:** pages cannot reach the Supervisor or other Home Assistant internals.
   A `url` page may load everything from its own host, so it may show another add-on by its host
