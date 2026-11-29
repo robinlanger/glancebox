@@ -4,7 +4,19 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/). Firmware and server share one version (`VERSION`).
 
-## [Unreleased]
+## [0.8.2]
+
+Fix for the Home Assistant add-on: on Home Assistant OS it could not save its starter
+`config.yaml`. The add-on now uses its own image, `ghcr.io/robinlanger/glancebox-addon`: the same
+content as the Docker image plus an entrypoint that makes the add-on's config folder writable
+(see Fixed). The Docker image `ghcr.io/robinlanger/glancebox` and `docker-compose.yml` are
+unchanged. The firmware is unchanged from 0.8.1 apart from its version number; there was no
+smoketest on hardware and no 24 h soak for this release.
+
+Not tried before the release: the update of an installed store add-on to 0.8.2 (new image name).
+That the Supervisor grants add-on containers the capabilities the entrypoint needs, and that it
+handles a changed image name on update, was read from the Supervisor's source; only the first of
+the two was seen on the test VM (the entrypoint handed the folder over, see below).
 
 ### Changed
 
@@ -49,8 +61,8 @@ All notable changes to this project are documented here. The format follows
   server command because it sets its own entrypoint); it is fixed and the runs above are from the
   fixed image. Not checked: the process's user and capabilities inside the add-on on the VM
   (only on the Docker host above), the web UI of the add-on, the update of an installed store
-  add-on to the new image name, a Raspberry Pi/arm64, File editor and Studio Code Server, a real
-  display.
+  add-on to 0.8.2 (new image name), a Raspberry Pi/arm64, File editor and Studio Code Server, a
+  real display.
 
 ## [0.8.1]
 
