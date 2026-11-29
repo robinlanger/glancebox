@@ -302,6 +302,16 @@ def test_ingress_footer_names_the_config_folder():
     assert "File editor:" not in html
 
 
+def test_ingress_footer_says_the_addon_creates_the_file():
+    assert "The add-on creates the file on its first start." in ingress_client().get("/").text
+
+
+def test_ingress_footer_does_not_promise_the_file_when_it_could_not_be_saved():
+    html = ingress_client(note="could not be saved", starter="pages: []\n").get("/").text
+    assert "creates the file on its first start" not in html
+    assert "/app_configs/…_glancebox/" in html
+
+
 def test_copy_works_without_clipboard_api():
     # navigator.clipboard is missing on plain-http pages (HA is often opened over http).
     html = ingress_client().get("/").text

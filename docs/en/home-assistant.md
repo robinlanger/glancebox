@@ -79,13 +79,17 @@ editor's **Configuration** tab and restart File editor (not yet tried in File ed
 folder was checked in Terminal & SSH).
 
 1. Open `/app_configs/<id>_glancebox/` in your editor.
-    - **The folder is empty:** the add-on could not save the starter file. This is what happened
-      on Home Assistant OS 18.4. The Log tab shows `cannot write /config/config.yaml ([Errno 13]
-      Permission denied: ...); using a temporary starter playlist`, and the web UI shows the
-      starter content under "Start config.yaml with this content". Create a new file
+    - **`config.yaml` is there:** from version 0.8.2 the add-on writes it on its first start
+      with the starter pages. The Log tab of that start shows
+      `wrote starter playlist to /config/config.yaml` (seen on Home Assistant OS 18.4).
+    - **The folder is empty:** versions up to 0.8.1 could not save the file on Home Assistant
+      OS. Update the add-on and restart it. If the Log tab still shows
+      `cannot write /config/config.yaml (...); using a temporary starter playlist`, the web UI
+      shows the starter content under "Start config.yaml with this content": create a new file
       `config.yaml` in that folder and paste the content.
-    - **`config.yaml` is there:** the add-on wrote it on its first start with the starter pages.
-      The Log tab of that start shows `wrote starter playlist to /config/config.yaml`.
+
+    A `config.yaml` you created yourself is never overwritten or changed by the add-on.
+
 2. Change the pages. A typical first playlist: the clock, the weather and some entities of your
    Home Assistant (replace the entity ids with your own):
 
@@ -251,7 +255,7 @@ Restart the add-on after changing a secret.
 | --- | --- | --- |
 | The add-on stops right after Start | An error in `config.yaml` | Open the **Log** tab. Its last line names the problem, for example `pages[2] (homeassistant): ...`, `pages[0] (clok): unknown page type; available: ...`, `pages[0].api_key: environment variable OCTOPRINT_KEY is not set` (the secret is missing in the Configuration tab) or `refresh must be at least ...`. A YAML error (for example wrong indentation) starts with `/config/config.yaml: invalid YAML:` and takes a few lines with the line and column. Fix it and start the add-on again. |
 | A change has no effect | The add-on was not restarted | Restart the add-on after every change of `config.yaml` or of a secret. |
-| `config.yaml` cannot be found | The file is in the add-on's config folder, not in Home Assistant's own config folder | Look in `/app_configs/<id>_glancebox/` (older versions: `/addon_configs/<id>_glancebox/`). File editor is limited to Home Assistant's config folder while its option "Enforce basepath" is on. If the folder is empty, create `config.yaml` with the starter content from the web UI (Step 4). |
+| `config.yaml` cannot be found | The file is in the add-on's config folder, not in Home Assistant's own config folder | Look in `/app_configs/<id>_glancebox/` (older versions: `/addon_configs/<id>_glancebox/`). File editor is limited to Home Assistant's config folder while its option "Enforce basepath" is on. If the folder is empty, see Step 4. |
 | The display shows nothing, or the web UI keeps saying "Waiting for your display" | The display has a wrong address | Check the address on the display: `http://`, the IP address of Home Assistant, port 8090. Display and Home Assistant must be in the same network. Open `http://192.168.1.x:8090/healthz` in a browser: it answers with one line of JSON that starts with `{"version":` and the version number. If it does not, the display cannot reach the add-on either. |
 | `http://192.168.1.x:8090/` in a browser shows `{"detail":"Not Found"}` | Nothing is wrong | The overview exists only in the add-on's web UI inside Home Assistant. Port 8090 serves only the display. To check it, open `/healthz`. |
 | The web UI says "The server address could not be determined" | The add-on's port is switched off | Open the add-on's **Configuration** tab, section **Network**, and enter a port (8090) for the display port. Save and restart the add-on. |

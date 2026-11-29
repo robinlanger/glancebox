@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Add-on web UI: the footer adds "The add-on creates the file on its first start." (left out when
+  the file could not be saved), and the note shown in that case names the add-on's config folder
+  (`/app_configs/…_glancebox/`, older versions: `/addon_configs/…`) instead of File editor and
+  points to the starter content below it. Checked with unit tests; not seen in Home Assistant.
+- The Home Assistant guide (English and German) and the add-on's documentation now describe the
+  starter `config.yaml` as created by the add-on on its first start (from 0.8.2); an empty folder
+  is the exception, with the starter content in the web UI to create the file by hand. The add-on
+  documentation's "Security" section names the one step the add-on image runs as root.
+
 ### Fixed
 
 - The Home Assistant add-on could not save its starter `config.yaml` on Home Assistant OS: the

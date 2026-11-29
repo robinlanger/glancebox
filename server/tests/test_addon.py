@@ -305,6 +305,8 @@ def test_addon_setup_note_when_config_not_writable(tmp_path):
         ro.chmod(0o700)
     assert setup.config_path == tmp_path / "fb" / "config.yaml"
     assert setup.config_note and "could not" in setup.config_note
+    assert "/app_configs/…_glancebox/" in setup.config_note
+    assert "File editor" not in setup.config_note
 
 
 def test_addon_setup_options_api_unreachable_is_clear_error(tmp_path):
