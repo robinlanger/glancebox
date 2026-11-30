@@ -84,6 +84,25 @@ def test_encode_jpeg_noise_falls_back_to_half_chroma():
     assert _sampling(out) == (2, 2)
 
 
+def _jpeg_size(img, quality, subsampling):
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=quality, progressive=False, optimize=True,
+             subsampling=subsampling)
+    return buf.tell()
+
+
+def test_encode_jpeg_half_chroma_when_full_chroma_below_75():
+    # A noise band: 4:4:4 fits, but only below quality 75, so 4:2:0 wins.
+    rnd = random.Random(3)
+    img = Image.new("RGB", (240, 240), (0, 0, 0))
+    band = Image.frombytes("RGB", (240, 100), bytes(rnd.randrange(256) for _ in range(240 * 100 * 3)))
+    img.paste(band, (0, 70))
+    assert _jpeg_size(img, 40, 0) <= MAX_JPEG_BYTES < _jpeg_size(img, 75, 0)
+    out = encode_jpeg(_png(img))
+    assert len(out) <= MAX_JPEG_BYTES
+    assert _sampling(out) == (2, 2)
+
+
 def test_encode_jpeg_raises_when_nothing_fits(monkeypatch):
     monkeypatch.setattr("glancebox.render.MAX_JPEG_BYTES", 500)
     rnd = random.Random(1)

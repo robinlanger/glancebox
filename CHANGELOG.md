@@ -16,13 +16,14 @@ needed.
 
 - All built-in pages have a pure black background and a stronger palette: the header blue is
   much brighter (`rgb(0,88,200)` instead of `rgb(0,55,110)`), the red alert header as well,
-  and orange, red, green and blue are more saturated. The `energy` page's flow colours are easier to tell apart: export green, battery
-  turquoise, PV yellow and import a darker orange. The `bahn` badges, the `kuma` tick, the
-  `weather` icons and the Claude look of the `ai` page follow the new colours.
+  and orange, red, green and blue are more saturated. The `energy` page's flow colours are
+  easier to tell apart: export green, battery turquoise, PV yellow and import a darker orange.
+  The `bahn` badges, the `kuma` tick, the `weather` icons and the Claude look of the `ai` page
+  follow the new colours.
 - Frames are encoded at the highest JPEG quality that fits the 24 576-byte limit (at most 95),
   with full colour resolution. Only very detailed pictures fall back to half colour resolution
-  and lower quality (down to 40). Frames are about twice as large as before (about 17 to 24 KB
-  instead of 7 to 17 KB). No firmware update is needed.
+  and lower quality (down to 40). Frames are up to about twice as large as before (about 10 to
+  24 KB instead of 6 to 17 KB). No firmware update is needed.
 - Your own pages: pages that extend `base.html` and use its colour variables (`var(--bg)` and
   the others) change their look automatically. Pages with their own hardcoded colours stay as
   they are.

@@ -203,7 +203,7 @@ How much of an AI plan or budget you have used, one provider per page: `claude` 
 
 - The page currently shown follows from the **clock**: the durations of all pages add up to one cycle, and the position in the cycle is the current time modulo that sum. The server keeps no state per device, so several displays show the same page at the same time.
 - The display asks the server for the next picture after the time the server names. That time is always between 2 and 30 seconds. The picture only travels if it changed, otherwise the server answers "not modified".
-- Pictures are baseline JPEGs of 240x240 pixels and at most 24 576 bytes. The server picks the highest quality that fits (at most 95, with full color resolution) and, for very detailed pictures, falls back to half color resolution and lower quality (down to 40). Very detailed images (photos, fine gradients) may still fail, flat colors work best.
+- Pictures are baseline JPEGs of 240x240 pixels and at most 24 576 bytes. The server picks the highest quality that fits (at most 95, with full color resolution) and, for very detailed pictures, falls back to half color resolution and lower quality (down to 40). Photos and fine gradients may still fail, flat colors work best.
 - If a page fails (data source down, template error), the server keeps showing its **last good picture for up to 10 minutes**. After that the page is skipped. If no page works at all, the display shows an error page instead of a black screen. Errors are in the log and on the preview page.
 
 ## Checking and operating the server

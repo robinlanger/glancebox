@@ -203,7 +203,7 @@ Wie viel von einem KI-Abo oder Budget verbraucht ist, ein Anbieter pro Seite: `c
 
 - Welche Seite gerade läuft, ergibt sich aus der **Uhrzeit**: Die Anzeigedauern aller Seiten ergeben zusammen einen Zyklus, und die Position im Zyklus ist die aktuelle Zeit modulo dieser Summe. Der Server merkt sich nichts pro Gerät, also zeigen mehrere Displays gleichzeitig dieselbe Seite.
 - Das Display fragt nach der Zeit, die der Server nennt, nach dem nächsten Bild. Diese Zeit liegt immer zwischen 2 und 30 Sekunden. Das Bild wird nur übertragen, wenn es sich geändert hat, sonst antwortet der Server „nicht geändert“.
-- Die Bilder sind Baseline-JPEGs mit 240x240 Pixeln und höchstens 24 576 Bytes. Der Server wählt die höchste Qualität, die passt (höchstens 95, mit voller Farbauflösung), und weicht bei sehr detailreichen Bildern auf halbe Farbauflösung und niedrigere Qualität (bis auf 40) aus. Sehr detailreiche Bilder (Fotos, feine Farbverläufe) können trotzdem scheitern, einfarbige Flächen funktionieren am besten.
+- Die Bilder sind Baseline-JPEGs mit 240x240 Pixeln und höchstens 24 576 Bytes. Der Server wählt die höchste Qualität, die passt (höchstens 95, mit voller Farbauflösung), und weicht bei sehr detailreichen Bildern auf halbe Farbauflösung und niedrigere Qualität (bis auf 40) aus. Fotos und feine Verläufe können trotzdem scheitern, einfarbige Flächen funktionieren am besten.
 - Fällt eine Seite aus (Datenquelle down, Fehler im Template), zeigt der Server **bis zu 10 Minuten lang ihr letztes gutes Bild** weiter. Danach wird die Seite übersprungen. Funktioniert gar keine Seite, zeigt das Display eine Fehlerseite statt eines schwarzen Bildschirms. Fehler stehen im Log und auf der Vorschauseite.
 
 ## Server prüfen und betreiben

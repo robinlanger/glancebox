@@ -299,7 +299,9 @@ async def test_template_renders_claude(ai, push):
     assert empty.size == full.size == (240, 240)
     assert len(jpeg) <= MAX_JPEG_BYTES
     assert empty.convert("L").getextrema()[1] > 150  # the notice is visible
+    # The background is black in both looks now, so it no longer tells them apart.
     assert _near(_bg(empty), CLAUDE_BG) and _near(_bg(full), CLAUDE_BG)  # notice too
+    assert _near(full.getpixel((120, 4)), (0, 0, 0))  # header black, not --header-bg blue
     assert _has(full, CLAUDE_ORANGE, 20) and _has(full, CLAUDE_RED, 20)  # 42 % orange, 95 % red
     assert not _has(full, GREEN) and not _has(empty, GREEN)
 
