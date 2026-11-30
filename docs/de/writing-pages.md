@@ -54,7 +54,7 @@ Eine Seite kann den Fehler stattdessen abfangen und Daten für ein Bild zurückg
 
 ### template.html
 
-Ein Jinja2-Template. Erweitere `base.html`. Es richtet die 240x240-Fläche, den dunklen Hintergrund, die mitgelieferten DejaVu-Schriften (mit Umlauten) und diese CSS-Variablen ein: `--bg`, `--header-bg`, `--fg`, `--muted`, `--divider`, `--orange`, `--red`, `--yellow`, `--green`, `--blue`, `--header-alert`.
+Ein Jinja2-Template. Erweitere `base.html`. Es richtet die 240x240-Fläche, den schwarzen Hintergrund, die mitgelieferten DejaVu-Schriften (mit Umlauten) und diese CSS-Variablen ein: `--bg`, `--header-bg`, `--fg`, `--muted`, `--divider`, `--orange`, `--red`, `--yellow`, `--green`, `--blue`, `--header-alert`.
 
 ```html
 {% extends "base.html" %}
@@ -83,7 +83,7 @@ Werte werden automatisch HTML-maskiert. Die Fläche ist genau 240x240 Pixel gro�
 - `ui.bar(percent, text, height=30)`: ein Balken, gefüllt bis `percent` (begrenzt auf 0 bis 100), mit `text` rechts darin. Grün unter 75 %, orange ab 75 %, rot ab 90 %.
 - `ui.level(percent)`: nur der Klassenname (`ui-ok`, `ui-warn` oder `ui-bad`), um eigene Elemente einzufärben.
 
-Neue CSS-Variablen: `--green` (`rgb(60,200,110)`), `--blue` (`rgb(90,160,255)`) und `--header-alert` (`rgb(150,25,25)`).
+Neue CSS-Variablen: `--green` (`rgb(48,209,88)`), `--blue` (`rgb(64,156,255)`) und `--header-alert` (`rgb(200,25,30)`).
 
 ## Daten, die an den Server geschickt werden
 
@@ -173,6 +173,7 @@ und starte mit `docker compose restart` neu. Eine Seite in `pages-custom` mit de
 Der Server lädt die Adresse in einem Headless-Chromium mit einem Fenster von genau **240x240 Pixeln** und Skalierungsfaktor 1 und macht einen Screenshot. Deshalb:
 
 - **Gestalte für 240x240.** Eine auf diese Größe geschrumpfte Desktop-Seite ist unlesbar. Baue eine Seite extra fürs Display: große Schrift (mindestens 18 px), wenige Elemente, hoher Kontrast, keine Scrollbalken. Nutze `html, body { width: 240px; height: 240px; overflow: hidden; }`.
+- **Nimm einen rein schwarzen Hintergrund.** Auf dem Panel sehen Seiten mit reinem Schwarz am besten aus (`#000`, auf Vorlagen-Seiten `var(--bg)`), denn sehr dunkle Farben zeigt das Panel als grauen Schleier.
 - **Nutze `wait_for`**, wenn sich die Seite per JavaScript füllt. Gib dem fertigen Inhalt ein Element (zum Beispiel `<div id="ready">`) und setze `wait_for: "#ready"`. Nimm `wait_ms` nur für eine feste Extra-Pause, zum Beispiel bei einer Animation.
 - **Halte das Bild einfach.** Ein Bild muss als JPEG in 24 576 Bytes passen. Flächen und einfacher Text lassen sich sehr gut komprimieren, Fotos und feine Farbverläufe schlecht. Muss der Server die Qualität stark senken, wird Text unscharf.
 - **Der Server muss die Adresse aus dem Container heraus erreichen.** Nimm die LAN-Adresse oder den Namen, nicht `localhost`.

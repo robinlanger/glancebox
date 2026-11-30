@@ -54,7 +54,7 @@ A page may instead catch the error and return data for a picture that says so. T
 
 ### template.html
 
-A Jinja2 template. Extend `base.html`, which sets up the 240x240 canvas, the dark background, the bundled DejaVu fonts (with umlauts) and these CSS variables: `--bg`, `--header-bg`, `--fg`, `--muted`, `--divider`, `--orange`, `--red`, `--yellow`, `--green`, `--blue`, `--header-alert`.
+A Jinja2 template. Extend `base.html`, which sets up the 240x240 canvas, the black background, the bundled DejaVu fonts (with umlauts) and these CSS variables: `--bg`, `--header-bg`, `--fg`, `--muted`, `--divider`, `--orange`, `--red`, `--yellow`, `--green`, `--blue`, `--header-alert`.
 
 ```html
 {% extends "base.html" %}
@@ -83,7 +83,7 @@ Values are HTML-escaped automatically. The canvas is exactly 240x240 pixels and 
 - `ui.bar(percent, text, height=30)`: a bar filled to `percent` (limited to 0 to 100) with `text` on its right. Green below 75 %, orange from 75 %, red from 90 %.
 - `ui.level(percent)`: only the class name (`ui-ok`, `ui-warn` or `ui-bad`) for colouring your own elements.
 
-New CSS variables: `--green` (`rgb(60,200,110)`), `--blue` (`rgb(90,160,255)`) and `--header-alert` (`rgb(150,25,25)`).
+New CSS variables: `--green` (`rgb(48,209,88)`), `--blue` (`rgb(64,156,255)`) and `--header-alert` (`rgb(200,25,30)`).
 
 ## Data pushed to the server
 
@@ -173,6 +173,7 @@ and restart with `docker compose restart`. A page in `pages-custom` with the nam
 The server loads the address in a headless Chromium with a window of exactly **240x240 pixels** and device scale factor 1, then takes a screenshot. So:
 
 - **Design for 240x240.** A desktop page shrunk to this size is unreadable. Build a page just for the display: large text (at least 18 px), few elements, high contrast, no scrollbars. Use `html, body { width: 240px; height: 240px; overflow: hidden; }`.
+- **Use a pure black background.** Pages look best on the panel with pure black (`#000`, on template pages `var(--bg)`), because the panel shows very dark colours as a grey veil.
 - **Use `wait_for`** when the page fills itself with JavaScript. Give the finished content an element (for example `<div id="ready">`) and set `wait_for: "#ready"`. Use `wait_ms` only for a fixed extra pause, for example for an animation.
 - **Keep the picture simple.** A picture must fit into 24 576 bytes as a JPEG. Flat areas and plain text compress very well, photos and fine gradients badly. If the server has to lower the quality a lot, text gets blurry.
 - **The server has to reach the address from inside the container.** Use the LAN address or name, not `localhost`.

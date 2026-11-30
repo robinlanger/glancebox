@@ -19,7 +19,7 @@ For each limit there is a line with its name and the time of the reset on the ri
 
 **Used or left:** by default the bars count up, how much is used. With `show: remaining` they count down instead: the bar starts full at `100 %` and drains towards `0 %`, so `58 %` means 58 % are still left. The color still follows what is used, so red always means little is left. More than used up shows `0 %`, a window that has been reset shows `100 %`, and for `copilot` the text shows what is left of the allowance, for example `88 / 300`. `xai-api` has no bar, so the option changes nothing there.
 
-**Claude look:** `claude` and `anthropic-api` appear in Claude's colors, dark like claude.ai: the title in Claude orange, orange bars that turn red from 75 % used. This happens automatically; the other providers keep the normal look.
+**Claude look:** `claude` and `anthropic-api` appear in Claude's colors on a black background: the title in Claude orange, orange bars that turn red from 75 % used. This happens automatically; the other providers keep the normal look.
 
 For `claude`:
 

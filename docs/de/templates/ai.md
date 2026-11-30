@@ -19,7 +19,7 @@ Für jedes Limit gibt es eine Zeile mit dem Namen und rechts der Zeit des Resets
 
 **Verbraucht oder übrig:** Standardmäßig zählen die Balken hoch, wie viel verbraucht ist. Mit `show: remaining` zählen sie stattdessen herunter: Der Balken startet voll bei `100 %` und läuft gegen `0 %`, `58 %` heißt also, 58 % sind noch übrig. Die Farbe richtet sich weiter nach dem Verbrauch, Rot heißt also immer: nur noch wenig übrig. Mehr als aufgebraucht zeigt `0 %`, ein zurückgesetztes Fenster `100 %`, und bei `copilot` zeigt der Text, was vom Kontingent übrig ist, zum Beispiel `88 / 300`. `xai-api` hat keinen Balken, dort ändert die Option nichts.
 
-**Claude-Look:** `claude` und `anthropic-api` erscheinen in Claudes Farben, dunkel wie claude.ai: der Titel in Claude-Orange, orange Balken, die ab 75 % Verbrauch rot werden. Das passiert automatisch; die anderen Anbieter behalten das normale Aussehen.
+**Claude-Look:** `claude` und `anthropic-api` erscheinen in Claudes Farben auf schwarzem Hintergrund: der Titel in Claude-Orange, orange Balken, die ab 75 % Verbrauch rot werden. Das passiert automatisch; die anderen Anbieter behalten das normale Aussehen.
 
 Für `claude`:
 

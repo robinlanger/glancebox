@@ -4,6 +4,29 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/). Firmware and server share one version (`VERSION`).
 
+## [0.9.0]
+
+A new look for all built-in pages. On the real panel the old very dark blue-grey background
+showed as a grey veil and colours looked pale, and frames used only about half of the allowed
+size. Pages now have a pure black background and a stronger palette, and frames are encoded at
+the highest quality that fits. Server only; the firmware is unchanged and no firmware update is
+needed.
+
+### Changed
+
+- All built-in pages have a pure black background and a stronger palette: the header blue is
+  much brighter (`rgb(0,88,200)` instead of `rgb(0,55,110)`), the red alert header as well,
+  and orange, red, green and blue are more saturated. The `energy` page's flow colours are easier to tell apart: export green, battery
+  turquoise, PV yellow and import a darker orange. The `bahn` badges, the `kuma` tick, the
+  `weather` icons and the Claude look of the `ai` page follow the new colours.
+- Frames are encoded at the highest JPEG quality that fits the 24 576-byte limit (at most 95),
+  with full colour resolution. Only very detailed pictures fall back to half colour resolution
+  and lower quality (down to 40). Frames are about twice as large as before (about 17 to 24 KB
+  instead of 7 to 17 KB). No firmware update is needed.
+- Your own pages: pages that extend `base.html` and use its colour variables (`var(--bg)` and
+  the others) change their look automatically. Pages with their own hardcoded colours stay as
+  they are.
+
 ## [0.8.2]
 
 Fix for the Home Assistant add-on: on Home Assistant OS it could not save its starter
