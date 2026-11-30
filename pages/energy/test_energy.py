@@ -1,3 +1,4 @@
+import colorsys
 import io
 import logging
 import sys
@@ -79,15 +80,15 @@ def st(state, unit="W"):
 
 
 @pytest.mark.parametrize(("kind", "state", "kw", "expect"), [
-    ("grid", "2310", {}, ("2,3", "kW", True, "r", "#ffb020", "Bezug", 42)),
-    ("grid", "-1100", {}, ("1,1", "kW", True, "l", "#34d399", "Einspeisung", 25)),
-    ("grid", "1100", {"invert": True}, ("1,1", "kW", True, "l", "#34d399", "Einspeisung", 25)),
-    ("grid", "15", {"min": 20}, ("0", "W", False, None, "#6b7280", "", 0)),
-    ("grid", "9000", {"full": 3000}, ("9", "kW", True, "r", "#ffb020", "Bezug", 80)),
-    ("pv", "3200", {}, ("3,2", "kW", True, "r", "#ffd040", "Erzeugung", 55)),
-    ("pv", "-50", {}, ("0", "W", False, None, "#6b7280", "", 0)),
-    ("wallbox", "11000", {}, ("11", "kW", True, "l", "#a78bfa", "lädt", 80)),
-    ("wallbox", "-300", {}, ("0", "W", False, None, "#6b7280", "", 0)),
+    ("grid", "2310", {}, ("2,3", "kW", True, "r", "#ff9500", "Bezug", 42)),
+    ("grid", "-1100", {}, ("1,1", "kW", True, "l", "#30d158", "Einspeisung", 25)),
+    ("grid", "1100", {"invert": True}, ("1,1", "kW", True, "l", "#30d158", "Einspeisung", 25)),
+    ("grid", "15", {"min": 20}, ("0", "W", False, None, "#78808e", "", 0)),
+    ("grid", "9000", {"full": 3000}, ("9", "kW", True, "r", "#ff9500", "Bezug", 80)),
+    ("pv", "3200", {}, ("3,2", "kW", True, "r", "#ffd60a", "Erzeugung", 55)),
+    ("pv", "-50", {}, ("0", "W", False, None, "#78808e", "", 0)),
+    ("wallbox", "11000", {}, ("11", "kW", True, "l", "#b478ff", "lädt", 80)),
+    ("wallbox", "-300", {}, ("0", "W", False, None, "#78808e", "", 0)),
 ])
 def test_flow_rule_de(mod, kind, state, kw, expect):
     assert mod.flow(row(mod, kind, **kw), st(state), None, "de") == mod.Flow(*expect)
@@ -95,7 +96,7 @@ def test_flow_rule_de(mod, kind, state, kw, expect):
 
 def test_flow_gas_and_water_use_the_sensor_unit(mod):
     gas = mod.flow(row(mod, "gas"), st("1.0", "m³/h"), None, "en")
-    assert gas == mod.Flow("1", "m³/h", True, "r", "#ff6b4a", "Usage", 45)
+    assert gas == mod.Flow("1", "m³/h", True, "r", "#ff5a3c", "Usage", 45)
     water = mod.flow(row(mod, "water"), st("3", "L/min"), None, "de")
     assert (water.value, water.direction, water.status, water.speed) == ("3", "r", "Verbrauch", 24)
 
@@ -104,17 +105,17 @@ def test_flow_battery_with_level(mod):
     # Home Assistant convention: positive = discharging, negative = charging.
     soc = st("64.4", "%")
     b = row(mod, "battery", soc="sensor.level")
-    assert mod.flow(b, st("-1500"), soc, "de")[3:] == ("l", "#2ec4b6", "lädt · 64 %", 45)
-    assert mod.flow(b, st("1500"), soc, "en")[3:] == ("r", "#2ec4b6", "discharging · 64 %", 45)
+    assert mod.flow(b, st("-1500"), soc, "de")[3:] == ("l", "#00d2c8", "lädt · 64 %", 45)
+    assert mod.flow(b, st("1500"), soc, "en")[3:] == ("r", "#00d2c8", "discharging · 64 %", 45)
     idle = mod.flow(b, st("0"), soc, "de")
-    assert (idle.active, idle.status, idle.color) == (False, "64 %", "#6b7280")
+    assert (idle.active, idle.status, idle.color) == (False, "64 %", "#78808e")
 
 
 def test_flow_battery_without_level_and_invert(mod):
     b = row(mod, "battery")
-    assert mod.flow(b, st("1500"), None, "de")[3:] == ("r", "#2ec4b6", "entlädt", 45)
+    assert mod.flow(b, st("1500"), None, "de")[3:] == ("r", "#00d2c8", "entlädt", 45)
     inv = row(mod, "battery", invert=True)
-    assert mod.flow(inv, st("1500"), None, "en")[3:] == ("l", "#2ec4b6", "charging", 45)
+    assert mod.flow(inv, st("1500"), None, "en")[3:] == ("l", "#00d2c8", "charging", 45)
     assert mod.flow(b, st("0"), None, "de").status == ""
 
 
@@ -223,6 +224,16 @@ THREE = _opts(rows=[{"type": "grid", "entity": "sensor.grid_power"},
                      "soc": "sensor.battery_level"}])
 
 
+def test_anim_colours_match_the_picture(mod):
+    """The device fills arrow tracks with these; they must equal what the template paints."""
+    assert (mod.BG, mod.TRACK) == ("#000000", "#283040")
+    assert mod.COLOR["water"] == "#409cff"
+    hues = {k: colorsys.rgb_to_hsv(*(int(v[i:i + 2], 16) / 255 for i in (1, 3, 5)))[0] * 360
+            for k, v in mod.COLOR.items()}
+    assert abs(hues["export"] - hues["battery"]) >= 40   # were 16 degrees apart
+    assert abs(hues["pv"] - hues["import"]) >= 14        # were 6 degrees apart
+
+
 def three_states(grid="-1100", pv="3200", battery="0"):
     return {"sensor.grid_power": ent("sensor.grid_power", grid),
             "sensor.pv_power": ent("sensor.pv_power", pv),
@@ -234,7 +245,7 @@ def test_build_ok_three_rows(mod):
     data = mod.build(THREE, three_states(), "de", "14:05")
     assert (data["state"], data["title"], data["clock"], data["lang"]) == \
         ("ok", "Energie", "14:05", "de")
-    assert (data["bg"], data["track"]) == ("#0b0d12", "#232a38")
+    assert (data["bg"], data["track"]) == ("#000000", "#283040")
     assert data["message"] is None and data["sub"] is None
     boxes = mod.geometry(3)
     for r, b in zip(data["rows"], boxes, strict=True):
@@ -242,10 +253,10 @@ def test_build_ok_three_rows(mod):
     assert [r["kind"] for r in data["rows"]] == ["grid", "pv", "battery"]
     assert data["rows"][0] == {"kind": "grid", "cy": 74, "x": 64, "y": 67, "w": 85, "h": 15,
                                "line_y": 73, "value": "1,1", "unit": "kW", "size": "l",
-                               "status": "Einspeisung", "color": "#34d399", "active": True}
+                               "status": "Einspeisung", "color": "#30d158", "active": True}
     assert (data["rows"][2]["status"], data["rows"][2]["active"]) == ("64 %", False)
-    assert data["_anim"] == Anim("0b0d12", "232a38", (
-        Track(64, 67, 85, 15, "l", "34d399", 25), Track(64, 133, 85, 15, "r", "ffd040", 55)))
+    assert data["_anim"] == Anim("000000", "283040", (
+        Track(64, 67, 85, 15, "l", "30d158", 25), Track(64, 133, 85, 15, "r", "ffd60a", 55)))
     glancebox.anim.encode(data["_anim"])
 
 
@@ -323,7 +334,7 @@ def test_missing_entity_keeps_others(energy, serve, lang, word):
     assert data["state"] == "ok"
     assert (data["rows"][0]["value"], data["rows"][0]["active"]) == (word, False)
     assert data["rows"][1]["active"]
-    assert [t.color for t in data["_anim"].tracks] == ["ffd040"]
+    assert [t.color for t in data["_anim"].tracks] == ["ffd60a"]
 
 
 @pytest.mark.parametrize("code", [401, 403])

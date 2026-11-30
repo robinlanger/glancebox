@@ -35,9 +35,9 @@ POWER_KINDS = ("grid", "pv", "battery", "wallbox")   # compared in W
 TWO_WAY = ("grid", "battery")                        # others: wrong sign counts as 0
 FULL = {"grid": 5000, "pv": 5000, "battery": 3000, "wallbox": 11000, "gas": 2, "water": 15}
 SPEED_MIN, SPEED_MAX = 10, 80
-BG, TRACK, INACTIVE = "#0b0d12", "#232a38", "#6b7280"
-COLOR = {"import": "#ffb020", "export": "#34d399", "pv": "#ffd040", "battery": "#2ec4b6",
-         "gas": "#ff6b4a", "water": "#4da3ff", "wallbox": "#a78bfa"}
+BG, TRACK, INACTIVE = "#000000", "#283040", "#78808e"
+COLOR = {"import": "#ff9500", "export": "#30d158", "pv": "#ffd60a", "battery": "#00d2c8",
+         "gas": "#ff5a3c", "water": "#409cff", "wallbox": "#b478ff"}
 TRACK_X, TRACK_W, TRACK_H = 64, 85, 15
 VALUE_LEFT, VALUE_RIGHT = 156, 226
 DEFAULT_TITLE = {"de": "Energie", "en": "Energy"}
