@@ -529,15 +529,21 @@ async def test_long_value_never_enters_the_track(energy, mod, serve):
 
 
 @pytest.mark.browser
-async def test_fits_at_quality_85(energy, serve):
+async def test_fits_at_full_chroma_quality_85_or_better(energy, serve):
     options, states = _setup(*ACTIVE[4])
     options["title"] = LONG_TITLE
     async with Renderer() as r:
         jpeg = await _render(energy, serve, r, options, states)
     assert len(jpeg) <= 24576
-    ref = io.BytesIO()
-    Image.new("RGB", (240, 240)).save(ref, "JPEG", quality=85, progressive=False, optimize=True)
-    assert Image.open(io.BytesIO(jpeg)).quantization == Image.open(ref).quantization
+    out = Image.open(io.BytesIO(jpeg))
+    assert out.layer[0][1:3] == (1, 1)  # 4:4:4
+    tables = []
+    for q in range(85, 96):
+        ref = io.BytesIO()
+        Image.new("RGB", (240, 240)).save(ref, "JPEG", quality=q, progressive=False,
+                                          optimize=True, subsampling=0)
+        tables.append(Image.open(ref).quantization)
+    assert out.quantization in tables
 
 
 @pytest.mark.browser

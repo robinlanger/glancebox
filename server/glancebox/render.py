@@ -20,7 +20,9 @@ from .http import redact_urls
 from .netguard import GUARD_HEADER, GuardProxy, normalize_host
 
 MAX_JPEG_BYTES = 24576  # must equal kMaxFrameBytes in firmware/lib/core/poll_timing.h
-QUALITY_STEPS = (85, 75, 65, 55, 45, 40)
+QUALITY_MAX = 95
+QUALITY_MIN = 40
+QUALITY_FULL_CHROMA_MIN = 75  # below this, half chroma (4:2:0) at higher quality looks better
 SIZE = 240
 
 log = logging.getLogger(__name__)
@@ -87,15 +89,52 @@ def serif_face_css() -> str:
             f"src:url(data:font/ttf;base64,{data}) format('truetype');}}")
 
 
+def _encode_fitting(img: Image.Image, quality: int, subsampling: int) -> bytes | None:
+    """The baseline JPEG bytes if they fit MAX_JPEG_BYTES, else None."""
+    buf = io.BytesIO()
+    try:
+        img.save(buf, "JPEG", quality=quality, progressive=False, optimize=True,
+                 subsampling=subsampling)
+    except OSError:
+        # With optimize=True Pillow encodes into one buffer of at least ImageFile.MAXBLOCK
+        # (64 KiB) and fails when the output overflows it, far above MAX_JPEG_BYTES.
+        return None
+    return buf.getvalue() if buf.tell() <= MAX_JPEG_BYTES else None
+
+
+def _best_fit(img: Image.Image, subsampling: int) -> tuple[int, bytes] | None:
+    """Highest quality in QUALITY_MIN..QUALITY_MAX that fits, with its bytes (bisection)."""
+    top = _encode_fitting(img, QUALITY_MAX, subsampling)
+    if top is not None:
+        return QUALITY_MAX, top
+    best = None
+    lo, hi = QUALITY_MIN, QUALITY_MAX - 1
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        data = _encode_fitting(img, mid, subsampling)
+        if data is not None:
+            best = (mid, data)
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    return best
+
+
 def encode_jpeg(png: bytes) -> bytes:
-    """Encode PNG bytes as baseline JPEG, lowering quality until it fits."""
+    """Encode PNG bytes as baseline JPEG at the highest quality that fits MAX_JPEG_BYTES.
+
+    Full chroma (4:4:4) is kept when it fits at QUALITY_FULL_CHROMA_MIN or better; otherwise
+    half chroma (4:2:0) is used, down to QUALITY_MIN.
+    """
     img = Image.open(io.BytesIO(png)).convert("RGB")
-    for quality in QUALITY_STEPS:
-        buf = io.BytesIO()
-        img.save(buf, "JPEG", quality=quality, progressive=False, optimize=True)
-        if buf.tell() <= MAX_JPEG_BYTES:
-            return buf.getvalue()
-    raise RenderError(f"JPEG larger than {MAX_JPEG_BYTES} bytes even at quality {QUALITY_STEPS[-1]}")
+    full = _best_fit(img, 0)
+    if full is not None and full[0] >= QUALITY_FULL_CHROMA_MIN:
+        return full[1]
+    half = _best_fit(img, 2)
+    if half is None:
+        raise RenderError(
+            f"JPEG larger than {MAX_JPEG_BYTES} bytes even at quality {QUALITY_MIN}")
+    return half[1]
 
 
 def page_host(url: str) -> str | None:

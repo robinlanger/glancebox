@@ -31,6 +31,67 @@ def test_encode_jpeg_baseline_and_size():
     assert res.size == (240, 240)
 
 
+def _png(img):
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    return buf.getvalue()
+
+
+def _sampling(jpeg):
+    """Luma sampling factors: (1, 1) is 4:4:4, (2, 2) is 4:2:0."""
+    return Image.open(io.BytesIO(jpeg)).layer[0][1:3]
+
+
+def _quality_of(jpeg, img, subsampling):
+    """The quality in 40..95 whose encode equals jpeg byte for byte, or None."""
+    for q in range(40, 96):
+        buf = io.BytesIO()
+        img.save(buf, "JPEG", quality=q, progressive=False, optimize=True, subsampling=subsampling)
+        if buf.getvalue() == jpeg:
+            return q
+    return None
+
+
+def test_encode_jpeg_flat_picture_gets_top_quality_full_chroma():
+    img = Image.new("RGB", (240, 240), (0, 0, 0))
+    out = encode_jpeg(_png(img))
+    assert _sampling(out) == (1, 1)
+    assert _quality_of(out, img, 0) == 95
+
+
+def test_encode_jpeg_picks_highest_quality_that_fits():
+    # Coloured text-like detail: fits at 4:4:4, but not at quality 95.
+    rnd = random.Random(7)
+    img = Image.new("RGB", (240, 240), (0, 0, 0))
+    px = img.load()
+    for _ in range(1500):
+        px[rnd.randrange(240), rnd.randrange(240)] = (rnd.randrange(256), rnd.randrange(256), 40)
+    out = encode_jpeg(_png(img))
+    assert len(out) <= MAX_JPEG_BYTES
+    assert _sampling(out) == (1, 1)
+    q = _quality_of(out, img, 0)
+    assert q is not None and 75 <= q < 95
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=q + 1, progressive=False, optimize=True, subsampling=0)
+    assert buf.tell() > MAX_JPEG_BYTES  # one step higher would not fit
+
+
+def test_encode_jpeg_noise_falls_back_to_half_chroma():
+    rnd = random.Random(1)
+    img = Image.frombytes("RGB", (240, 240), bytes(rnd.randrange(256) for _ in range(240 * 240 * 3)))
+    out = encode_jpeg(_png(img))
+    assert len(out) <= MAX_JPEG_BYTES
+    assert _sampling(out) == (2, 2)
+
+
+def test_encode_jpeg_raises_when_nothing_fits(monkeypatch):
+    monkeypatch.setattr("glancebox.render.MAX_JPEG_BYTES", 500)
+    rnd = random.Random(1)
+    img = Image.frombytes("RGB", (240, 240), bytes(rnd.randrange(256) for _ in range(240 * 240 * 3)))
+    with pytest.raises(RenderError):
+        encode_jpeg(_png(img))
+
+
 @pytest.mark.parametrize("url,expected", [
     ("http://Example.ORG./x", "example.org"),
     ("http://Bücher.example:8123/x", "xn--bcher-kva.example"),
