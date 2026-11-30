@@ -277,8 +277,8 @@ def _near(rgb, want, tol=12):
     return all(abs(a - b) < tol for a, b in zip(rgb, want, strict=True))
 
 
-CLAUDE_BG, CLAUDE_ORANGE, CLAUDE_RED = (0x26, 0x26, 0x24), (0xD9, 0x77, 0x57), (0xE5, 0x53, 0x4B)
-GREEN = (60, 200, 110)
+CLAUDE_BG, CLAUDE_ORANGE, CLAUDE_RED = (0, 0, 0), (0xD9, 0x77, 0x57), (0xE5, 0x53, 0x4B)
+GREEN = (48, 209, 88)
 
 
 @pytest.mark.browser
@@ -329,7 +329,7 @@ async def test_other_providers_keep_the_plain_look():
         rows=[{"label": "Budget", "reset": "1.12.", "percent": 36.8, "text": "37 %"}])
     async with Renderer() as r:
         img = Image.open(io.BytesIO(await r.render_html(html))).convert("RGB")
-    assert _has(img, GREEN) and _near(_bg(img), (8, 10, 14))
+    assert _has(img, GREEN) and _near(_bg(img), (0, 0, 0))
     assert "DejaVu Serif" not in html
 
 
@@ -356,9 +356,9 @@ def test_claude_theme_html():
             "stand": "Stand 13:58", "big": None,
             "rows": [{"label": "Woche", "reset": "", "percent": 42.0, "text": "42 %"}]}
     themed = tpl.render(**base, theme="claude")
-    assert "font-family:'DejaVu Serif'" in themed and "#262624" in themed.upper()
+    assert "font-family:'DejaVu Serif'" in themed and "#D97757" in themed.upper()
     plain = tpl.render(**base, theme=None)
-    assert "DejaVu Serif" not in plain and "#262624" not in plain.upper()
+    assert "DejaVu Serif" not in plain and "#D97757" not in plain.upper()
 
 
 # --- cost providers: anthropic-api, openai-api, xai-api -------------------------------------

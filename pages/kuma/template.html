@@ -23,7 +23,7 @@
 {% if state == "ok" %}
 {{ ui.header(title, clock) }}
 <div class="ok">
-  <svg width="64" height="64" viewBox="0 0 64 64"><circle cx="32" cy="32" r="32" fill="rgb(60,200,110)"/><path d="M18 33 L28 43 L47 22" fill="none" stroke="rgb(8,10,14)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  <svg width="64" height="64" viewBox="0 0 64 64"><circle cx="32" cy="32" r="32" fill="rgb(48,209,88)"/><path d="M18 33 L28 43 L47 22" fill="none" stroke="rgb(0,0,0)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>
   <div class="big">{{ up }}/{{ total }} OK</div>
   {%- if uptime %}
   <div class="line">{{ "Verfügbarkeit 24 h" if de else "Uptime 24 h" }}: {{ uptime }}</div>

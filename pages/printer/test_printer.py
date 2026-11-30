@@ -497,8 +497,8 @@ def _load_common():
 
 _C = _load_common()
 THUMB_COLOR = "#d9822b"
-HEADER, HEADER_ALERT = "#00376e", "#961919"          # rgb(0,55,110), rgb(150,25,25)
-GREEN, ORANGE, RED = "#3cc86e", "#ffaa28", "#f0463c"  # --green, --orange, --red of base.html
+HEADER, HEADER_ALERT = "#0058c8", "#c8191e"          # rgb(0,88,200), rgb(200,25,30)
+GREEN, ORANGE, RED = "#30d158", "#ff9f0a", "#ff453a"  # --green, --orange, --red of base.html
 
 
 def _thumb_png():

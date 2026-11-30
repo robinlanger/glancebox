@@ -42,9 +42,9 @@ class Frame:
 
 
 def _static_error_jpeg() -> bytes:
-    """Plain dark 240x240 JPEG, used until the rendered error frame exists."""
+    """Plain black 240x240 JPEG, used until the rendered error frame exists."""
     buf = io.BytesIO()
-    Image.new("RGB", (SIZE, SIZE), (24, 24, 28)).save(buf, "JPEG", quality=85, progressive=False)
+    Image.new("RGB", (SIZE, SIZE), (0, 0, 0)).save(buf, "JPEG", quality=85, progressive=False)
     return buf.getvalue()
 
 
