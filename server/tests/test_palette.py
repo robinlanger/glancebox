@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageChops
 
 from glancebox.frames import _jinja_env, _static_error_jpeg
 from glancebox.render import Renderer
@@ -50,3 +50,19 @@ async def test_rendered_page_has_black_background_and_new_header():
     assert all(c <= 2 for c in img.getpixel((120, 200)))          # body: black
     hr, hg, hb = img.getpixel((120, 30))                           # header: rgb(0,88,200)
     assert abs(hr - 0) <= 6 and abs(hg - 88) <= 6 and abs(hb - 200) <= 6
+
+
+@pytest.mark.browser
+async def test_text_has_no_coloured_fringes():
+    """Grey text on black stays grey: no LCD subpixel antialiasing (it shows on Linux only)."""
+    html = _jinja_env([]).from_string(
+        '{% extends "base.html" %}{% block body %}'
+        '<div style="font-weight:700;font-size:20px">Hamburg Hbf 12:34 ilItT</div>'
+        '<div style="font-size:13px;color:var(--muted)">small text with many thin lines</div>'
+        '{% endblock %}').render()
+    async with Renderer() as r:
+        img = Image.open(io.BytesIO(await r.render_html(html))).convert("RGB")
+    red, green, blue = img.split()
+    spread = max(ImageChops.difference(a, b).getextrema()[1]
+                 for a, b in ((red, green), (green, blue), (red, blue)))
+    assert spread <= 30

@@ -32,6 +32,9 @@ BROWSER_ENV_NAMES = frozenset(
     {"PATH", "HOME", "USER", "LOGNAME", "LANG", "LANGUAGE", "TZ", "TMPDIR"})
 BROWSER_ENV_PREFIXES = ("LC_", "XDG_", "FONTCONFIG_")
 
+# Greyscale text antialiasing. Chromium on Linux otherwise antialiases per LCD subpixel, which
+# leaves coloured fringes on text; the panel's subpixel layout is not the one Chromium assumes.
+CHROMIUM_ARGS = ["--disable-lcd-text"]
 FONTS_DIR = Path(__file__).parent / "fonts"
 _FONTS = (
     ("DejaVuSans.ttf", "normal", "normal"),
@@ -190,7 +193,8 @@ class Renderer:
         env = browser_env(os.environ)
         if self.sandboxed is None:
             try:
-                self._browser = await self._pw.chromium.launch(env=env, chromium_sandbox=True)
+                self._browser = await self._pw.chromium.launch(
+                    env=env, args=CHROMIUM_ARGS, chromium_sandbox=True)
             except PlaywrightError as exc:
                 cause = next(iter(str(exc).strip().splitlines()), "")
                 log.warning("Chromium sandbox not available in this container; running without "
@@ -200,7 +204,8 @@ class Renderer:
                 log.info("Chromium sandbox enabled")
                 self.sandboxed = True
                 return
-        self._browser = await self._pw.chromium.launch(env=env, chromium_sandbox=self.sandboxed)
+        self._browser = await self._pw.chromium.launch(
+            env=env, args=CHROMIUM_ARGS, chromium_sandbox=self.sandboxed)
 
     def healthy(self) -> bool:
         """True while the shared Chromium is running and connected."""

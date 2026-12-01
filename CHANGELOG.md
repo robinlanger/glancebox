@@ -24,6 +24,8 @@ needed.
   with full colour resolution. Only very detailed pictures fall back to half colour resolution
   and lower quality (down to 40). Frames are up to about twice as large as before (about 10 to
   24 KB instead of 6 to 17 KB). No firmware update is needed.
+- Text is antialiased in greyscale. Chromium on Linux used LCD subpixel antialiasing, which left
+  coloured fringes on text that full colour resolution would have made visible.
 - Your own pages: pages that extend `base.html` and use its colour variables (`var(--bg)` and
   the others) change their look automatically. Pages with their own hardcoded colours stay as
   they are.
