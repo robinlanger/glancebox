@@ -1,6 +1,6 @@
 ARG TARGETARCH
 # Pinned to the digest of the multi-arch index (amd64 + arm64); the tag is kept for readability.
-FROM mcr.microsoft.com/playwright/python:v1.65.2-noble@sha256:38dd67fc654b56b3cba611e4c8eb71cd33750e1cd29eea2a5dc00b484817a75f AS base
+FROM mcr.microsoft.com/playwright/python:v1.65.3-noble@sha256:480ed4660a817474a498c4d4f8cd58871a6d4354e57aa048d8ed53c3f2cc17f6 AS base
 
 # Home Assistant add-on labels (ha-addon/): the Supervisor checks io.hass.arch against the host.
 FROM base AS base-amd64
