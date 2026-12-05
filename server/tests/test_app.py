@@ -574,6 +574,12 @@ def test_first_takeover_page_in_the_playlist_wins():
 
 
 def test_overview_works_with_takeover_and_live_pages():
-    client, _ = live_client(["pet", "clock"], T0, takeover={0}, attention={0})
+    # Slot of page 1, but page 0 asks for attention: the display gets page 0, and the
+    # overview still lists both pages with their own previews.
+    client, _ = live_client(["pet", "clock"], T0 + 30, takeover={0}, attention={0})
+    assert shown(client) == (b"jpeg0", 3)
     r = client.get("/")
-    assert r.status_code == 200 and "pet" in r.text
+    assert r.status_code == 200
+    assert 'src="preview/0.jpg"' in r.text and 'src="preview/1.jpg"' in r.text
+    assert client.get("/preview/0.jpg").content == b"jpeg0"
+    assert client.get("/preview/1.jpg").content == b"jpeg1"

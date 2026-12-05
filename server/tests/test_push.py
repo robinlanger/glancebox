@@ -281,12 +281,17 @@ def test_push_agent_updates_the_board():
     {"agent": "codex", "session": "abc", "state": {"x": 1}},
     {"agent": "gemini", "session": "abc", "state": "working"},
     {"agent": "codex", "session": "x" * 65, "state": "working"},
+    {"agent": "codex", "session": "", "state": "working"},
+    {"agent": "codex", "session": "abc", "state": "idle"},
+    {"agent": "any", "session": "abc", "state": "working"},
 ])
-def test_push_agent_with_bad_values_is_204_without_effect(body):
-    client, inbox = agent_client()
+def test_push_agent_with_bad_values_is_accepted_but_neither_counts_nor_wakes(body):
+    client, store, _ = wake_client("pet")
+    inbox = client.app.state.inbox
     assert client.post("/api/v1/push/agent", json=body, headers=AUTH).status_code == 204
     assert inbox.agents.state("any", NOW) == ("sleeping", None)
-    assert inbox.agents.known("any", NOW) is False
+    assert inbox.agents.known("any", NOW) is False  # not even counted as set up
+    assert store.due(0, NOW + 10) is False
 
 
 def test_push_on_other_channels_leaves_the_board_alone():
