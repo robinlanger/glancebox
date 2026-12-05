@@ -45,7 +45,7 @@ Auf Displays, die Animationen abspielen (Firmware mit animierten Bereichen), bew
 1. Richte den Hook oder das Statuszeilen-Skript ein, wie unter [ai: Einrichtung](ai.md#einrichtung) beschrieben, einschließlich `push_key`.
 2. Füge das Beispiel oben in die Liste `pages:` der `config.yaml` ein.
 3. Starte den Server neu: `docker compose restart`.
-4. Frag Claude Code etwas. Innerhalb von etwa 30 Sekunden fängt die Eule an zu tippen.
+4. Frag Claude Code etwas. Nach etwa einer Minute, sobald Claude geantwortet oder ein Werkzeug benutzt hat, fängt die Eule an zu tippen.
 
 ## Datenschutz & Sicherheit
 
@@ -58,3 +58,4 @@ Die Seite stellt keine Netzwerkanfragen. Von jeder Meldung, die Claude Code schi
 - **Die Eule bewegt sich nicht:** Deine Firmware spielt noch keine Animationen ab, oder `animations: false` ist gesetzt.
 - **Der Server startet nicht und meldet `state must be one of: auto, working, sleeping`:** Es gibt nur diese drei Werte.
 - **Der Server startet nicht und meldet `scale must be a whole number from 3 to 6`:** Schreib die Zahl ohne Anführungszeichen, zum Beispiel `scale: 5`.
+- **Der Server startet nicht und meldet `unknown key ...`:** Die Seite kennt nur `state`, `scale` und `lang` (dazu `duration`, `refresh` und `time_format`, die jede Seite hat). Prüfe die Schreibweise und entferne ein übrig gebliebenes `fps`.

@@ -216,6 +216,7 @@ def _printer_data(options: dict, sample: dict) -> dict:
 def _pet_data(options: dict, data: dict) -> dict:
     """Template data from the pet page's own fetch(), updated with `data`."""
     pet = load_page_types([PAGES])["pet"]
+    # Any fixed time will do: with a fixed state the page reads neither the clock nor pushes.
     ctx = PageContext(PRINTER_NOW, options["lang"], "Europe/Berlin")
     return {**pet.fetch(options, ctx), **data}
 

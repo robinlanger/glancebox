@@ -45,7 +45,7 @@ On displays that play animations (firmware with animated regions) the owl moves 
 1. Set up the hook or status-line script as described in [ai: Setup](ai.md#setup), including the `push_key`.
 2. Add the example above to the `pages:` list in `config.yaml`.
 3. Restart the server: `docker compose restart`.
-4. Ask Claude Code something. Within about 30 seconds the owl starts to type.
+4. Ask Claude Code something. Within a minute or so, once Claude has answered or used a tool, the owl starts to type.
 
 ## Privacy & security
 
@@ -58,3 +58,4 @@ The page makes no network requests. Of each report that Claude Code sends, it us
 - **The owl does not move:** your firmware does not play animations yet, or `animations: false` is set.
 - **The server refuses to start with `state must be one of: auto, working, sleeping`:** only these three values exist.
 - **The server refuses to start with `scale must be a whole number from 3 to 6`:** write the number without quotes, for example `scale: 5`.
+- **The server refuses to start with `unknown key ...`:** the page knows only `state`, `scale` and `lang` (plus `duration`, `refresh` and `time_format`, which every page has). Check the spelling, and remove a leftover `fps`.

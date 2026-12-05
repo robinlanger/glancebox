@@ -25,6 +25,8 @@ CHANNEL = "claude"
 OPTION_STATES = ("auto", "working", "sleeping")
 MIN_SCALE, MAX_SCALE, DEFAULT_SCALE = 3, 6, 4
 LANGS = ("de", "en")
+# duration, refresh and time_format are taken out by the server before validate() runs.
+KEYS = ("state", "scale", "lang")
 
 # auto needs a fresh look at the push inbox: re-render every 30 s unless refresh says
 # otherwise, but only send a new picture when the state changes.
@@ -178,6 +180,9 @@ def sheet(state: str) -> tuple[str, int]:
 
 
 def validate(options: dict) -> None:
+    for key in options:
+        if key not in KEYS:
+            raise ValueError(f"unknown key {key!r}; allowed: {', '.join(KEYS)}")
     if options.get("state", "auto") not in OPTION_STATES:
         raise ValueError(f"state must be one of: {', '.join(OPTION_STATES)}")
     scale = options.get("scale", DEFAULT_SCALE)

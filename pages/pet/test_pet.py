@@ -64,11 +64,24 @@ def test_validate_accepts(pet):
         pet.validate(options)
 
 
+def test_config_with_common_page_keys_loads(tmp_path):
+    # duration, refresh and time_format never reach validate(), so they stay allowed.
+    from glancebox.config import load_config
+    from glancebox.pages import validate_config
+    p = tmp_path / "config.yaml"
+    p.write_text("pages:\n  - {type: pet, state: working, scale: 5, lang: en, duration: 20, "
+                 "refresh: 60, time_format: 12h}\n")
+    cfg = load_config(p)
+    cfg = validate_config(cfg, load_page_types([PAGES_DIR]))
+    assert cfg.pages[0].options == {"state": "working", "scale": 5, "lang": "en"}
+
+
 def test_validate_rejects(pet):
     for options, word in (({"state": "waiting"}, "state"), ({"state": "busy"}, "state"),
                           ({"scale": 2}, "scale"), ({"scale": 7}, "scale"),
                           ({"scale": "4"}, "scale"), ({"scale": True}, "scale"),
-                          ({"lang": "fr"}, "lang")):
+                          ({"lang": "fr"}, "lang"), ({"fps": 6}, "unknown key 'fps'"),
+                          ({"stat": "working"}, "unknown key 'stat'")):
         with pytest.raises(ValueError, match=word):
             pet.validate(options)
 
