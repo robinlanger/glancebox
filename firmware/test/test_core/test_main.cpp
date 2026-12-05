@@ -1417,6 +1417,150 @@ void test_anim_clip_overflow_falls_back_to_whole_block() {
 
 namespace {
 
+// Cell-by-cell check without an assert per cell (fast enough for many random cases).
+bool exactCover(const gb::AnimRect& block, const gb::AnimRect* holes, size_t nHoles,
+                const gb::AnimRect* parts, size_t n) {
+  for (size_t i = 0; i < n; ++i) {
+    const gb::AnimRect& p = parts[i];
+    if (p.w <= 0 || p.h <= 0 || p.x < block.x || p.x + p.w > block.x + block.w ||
+        p.y < block.y || p.y + p.h > block.y + block.h) {
+      return false;
+    }
+  }
+  for (int y = block.y; y < block.y + block.h; ++y) {
+    for (int x = block.x; x < block.x + block.w; ++x) {
+      bool inHole = false;
+      for (size_t k = 0; k < nHoles; ++k) inHole = inHole || inside(holes[k], x, y);
+      int covered = 0;
+      for (size_t i = 0; i < n; ++i) covered += inside(parts[i], x, y) ? 1 : 0;
+      if (covered != (inHole ? 0 : 1)) return false;
+    }
+  }
+  return true;
+}
+
+// All rows of block as spans (animRowSpans with cap nHoles + 1) into out; false if a row
+// needs more than nHoles + 1 spans.
+bool rowSpans(const gb::AnimRect& block, const gb::AnimRect* holes, size_t nHoles,
+              gb::AnimRect* out, size_t* n) {
+  *n = 0;
+  for (int y = block.y; y < block.y + block.h; ++y) {
+    gb::AnimRect row[16];
+    const size_t m = gb::animRowSpans(block, holes, nHoles, y, row, nHoles + 1);
+    if (m > nHoles + 1) return false;
+    for (size_t i = 0; i < m; ++i) out[(*n)++] = row[i];
+  }
+  return true;
+}
+
+uint32_t lcg(uint32_t* state) {
+  *state = *state * 1664525u + 1013904223u;
+  return *state >> 8;
+}
+
+}  // namespace
+
+void test_anim_row_spans() {
+  gb::AnimRect out[4];
+  const gb::AnimRect block = rect(32, 48, 16, 16);
+  const gb::AnimRect holes[] = {rect(36, 40, 4, 20), rect(44, 50, 10, 4), rect(30, 50, 3, 1)};
+  // row 50: hole 2 cuts 32, hole 0 cuts 36..39, hole 1 cuts 44..47 (and reaches past the block)
+  TEST_ASSERT_EQUAL(2, gb::animRowSpans(block, holes, 3, 50, out, 4));
+  TEST_ASSERT_EQUAL_INT16(33, out[0].x);
+  TEST_ASSERT_EQUAL_INT16(3, out[0].w);
+  TEST_ASSERT_EQUAL_INT16(50, out[0].y);
+  TEST_ASSERT_EQUAL_INT16(1, out[0].h);
+  TEST_ASSERT_EQUAL_INT16(40, out[1].x);
+  TEST_ASSERT_EQUAL_INT16(4, out[1].w);
+  // row 49: only hole 0: two spans
+  TEST_ASSERT_EQUAL(2, gb::animRowSpans(block, holes, 3, 49, out, 4));
+  TEST_ASSERT_EQUAL_INT16(32, out[0].x);
+  TEST_ASSERT_EQUAL_INT16(4, out[0].w);
+  TEST_ASSERT_EQUAL_INT16(40, out[1].x);
+  TEST_ASSERT_EQUAL_INT16(8, out[1].w);
+  // row 60: hole 0 ends at row 59: the whole row
+  TEST_ASSERT_EQUAL(1, gb::animRowSpans(block, holes, 3, 60, out, 4));
+  TEST_ASSERT_EQUAL_INT16(16, out[0].w);
+  // outside the block, cap 0
+  TEST_ASSERT_EQUAL(0, gb::animRowSpans(block, holes, 3, 47, out, 4));
+  TEST_ASSERT_EQUAL(0, gb::animRowSpans(block, holes, 3, 64, out, 4));
+  TEST_ASSERT_EQUAL(0, gb::animRowSpans(block, holes, 3, 50, out, 0));
+  // a hole over the whole row
+  const gb::AnimRect wide = rect(0, 52, 240, 2);
+  TEST_ASSERT_EQUAL(0, gb::animRowSpans(block, &wide, 1, 53, out, 4));
+  // cap too small for a middle hole: the whole row, no pixel lost
+  const gb::AnimRect mid = rect(38, 48, 2, 16);
+  TEST_ASSERT_EQUAL(1, gb::animRowSpans(block, &mid, 1, 55, out, 1));
+  TEST_ASSERT_EQUAL_INT16(32, out[0].x);
+  TEST_ASSERT_EQUAL_INT16(16, out[0].w);
+}
+
+void test_anim_clip_eight_holes_known_overflows() {
+  // Layouts found by a hill-climbing search within the device limits (tracks: w >= 16,
+  // 8 <= h <= 32, rows apart; loop regions: at least 4x4, apart; tracks and loop regions may
+  // overlap). animClipExact needs 21 and 27 parts: more than kAnimClipMax.
+  const gb::AnimRect block = rect(32, 48, 16, 16);
+  const gb::AnimRect loopsOnly[] = {rect(27, 53, 6, 4), rect(46, 52, 7, 4), rect(34, 51, 4, 9),
+                                    rect(40, 50, 4, 13)};
+  const gb::AnimRect mixed[] = {rect(47, 23, 39, 28), rect(-3, 63, 37, 24), rect(46, 53, 16, 8),
+                                rect(13, 55, 20, 7),  rect(40, 60, 4, 6),   rect(35, 49, 4, 20),
+                                rect(40, 50, 5, 7)};
+  const struct {
+    const gb::AnimRect* holes;
+    size_t n;
+  } cases[] = {{loopsOnly, 4}, {mixed, 7}};
+  for (const auto& c : cases) {
+    gb::AnimRect parts[gb::kAnimClipMax];
+    size_t n = 99;
+    TEST_ASSERT_FALSE(gb::animClipExact(block, c.holes, c.n, parts, gb::kAnimClipMax, &n));
+    TEST_ASSERT_EQUAL(1, gb::animClip(block, c.holes, c.n, parts, gb::kAnimClipMax));
+    gb::AnimRect rows[16 * 9];
+    size_t m = 0;
+    TEST_ASSERT_TRUE(rowSpans(block, c.holes, c.n, rows, &m));
+    assertExactCover(block, c.holes, c.n, rows, m);
+  }
+}
+
+void test_anim_clip_eight_holes_random() {
+  // Up to 8 holes of any size (up to 24 px, some empty), overlapping each other or not, around
+  // 16x16, 16x8 and 8x8 blocks. animClipExact is exact whenever it succeeds; row spans are
+  // always exact and never need more than nHoles + 1 per row.
+  const gb::AnimRect blocks[] = {rect(32, 48, 16, 16), rect(64, 16, 16, 8), rect(8, 200, 8, 8)};
+  uint32_t state = 12345;
+  int clipBad = 0, rowsBad = 0, overflows = 0;
+  for (int it = 0; it < 6000; ++it) {
+    const gb::AnimRect& block = blocks[it % 3];
+    gb::AnimRect holes[8];
+    const size_t nHoles = 1 + lcg(&state) % 8;
+    for (size_t k = 0; k < nHoles; ++k) {
+      // Half the cases small holes (0..7 px), which split a block into the most parts.
+      const uint32_t range = it % 2 == 0 ? 8 : 25;
+      const int w = static_cast<int>(lcg(&state) % range);  // 0: empty hole
+      const int h = static_cast<int>(lcg(&state) % range);
+      const int x = block.x - w + static_cast<int>(lcg(&state) % (block.w + w + 1));
+      const int y = block.y - h + static_cast<int>(lcg(&state) % (block.h + h + 1));
+      holes[k] = rect(x, y, w, h);
+    }
+    gb::AnimRect parts[gb::kAnimClipMax];
+    size_t n = 0;
+    if (gb::animClipExact(block, holes, nHoles, parts, gb::kAnimClipMax, &n)) {
+      if (!exactCover(block, holes, nHoles, parts, n)) ++clipBad;
+    } else {
+      ++overflows;
+    }
+    gb::AnimRect rows[16 * 9];
+    size_t m = 0;
+    if (!rowSpans(block, holes, nHoles, rows, &m) || !exactCover(block, holes, nHoles, rows, m)) {
+      ++rowsBad;
+    }
+  }
+  TEST_ASSERT_EQUAL_INT(0, clipBad);
+  TEST_ASSERT_EQUAL_INT(0, rowsBad);
+  TEST_ASSERT_TRUE(overflows > 0);  // the fallback path is really exercised
+}
+
+namespace {
+
 const uint16_t kBg = 0x0862;     // #0b0d12
 const uint16_t kTrack = 0x2147;  // #232a38
 
@@ -2540,6 +2684,9 @@ int main() {
   RUN_TEST(test_anim_clip_corner_holes);
   RUN_TEST(test_anim_clip_hole_outside);
   RUN_TEST(test_anim_clip_overflow_falls_back_to_whole_block);
+  RUN_TEST(test_anim_row_spans);
+  RUN_TEST(test_anim_clip_eight_holes_known_overflows);
+  RUN_TEST(test_anim_clip_eight_holes_random);
   RUN_TEST(test_anim_base_colors_match_rgb565);
   RUN_TEST(test_anim_new_track_starts_only_after_decode);
   RUN_TEST(test_anim_same_rect_keeps_running_with_new_values);

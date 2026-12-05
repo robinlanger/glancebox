@@ -98,7 +98,9 @@ int jpegOutput(JDEC*, void* bitmap, JRECT* rect) {
                            static_cast<int16_t>(rect->bottom - rect->top + 1)};
   auto* px = static_cast<uint16_t*>(bitmap);
   // Room for every track and every loop region, so none is ever drawn over.
-  gb::AnimRect holes[gb::kAnimMaxTracks + gb::kLoopMaxRegions];
+  constexpr size_t kMaxHoles = gb::kAnimMaxTracks + gb::kLoopMaxRegions;
+  static_assert(kMaxHoles + 1 <= gb::kAnimClipMax, "row spans must fit the parts array");
+  gb::AnimRect holes[kMaxHoles];
   size_t nHoles = 0;
   for (uint8_t i = 0; i < anim.count() && nHoles < gb::kAnimMaxTracks; ++i) {
     const gb::AnimRect& r = anim.track(i).rect;
@@ -115,15 +117,28 @@ int jpegOutput(JDEC*, void* bitmap, JRECT* rect) {
     return 1;
   }
   gb::AnimRect parts[gb::kAnimClipMax];
-  const size_t n = gb::animClip(block, holes, nHoles, parts, gb::kAnimClipMax);
+  size_t n = 0;
   tft.startWrite();
-  for (size_t k = 0; k < n; ++k) {
-    const gb::AnimRect& p = parts[k];
-    // Row by row straight from the block bitmap; pushPixels honours setSwapBytes like
-    // pushImage.
-    tft.setAddrWindow(p.x, p.y, p.w, p.h);
-    const uint16_t* row = px + (p.y - block.y) * block.w + (p.x - block.x);
-    for (int16_t y = 0; y < p.h; ++y, row += block.w) tft.pushPixels(row, p.w);
+  if (gb::animClipExact(block, holes, nHoles, parts, gb::kAnimClipMax, &n)) {
+    for (size_t k = 0; k < n; ++k) {
+      const gb::AnimRect& p = parts[k];
+      // Row by row straight from the block bitmap; pushPixels honours setSwapBytes like
+      // pushImage.
+      tft.setAddrWindow(p.x, p.y, p.w, p.h);
+      const uint16_t* row = px + (p.y - block.y) * block.w + (p.x - block.x);
+      for (int16_t y = 0; y < p.h; ++y, row += block.w) tft.pushPixels(row, p.w);
+    }
+  } else {
+    // Rare layouts with loop regions need more parts: row spans instead, at most nHoles + 1
+    // per row, so a hole is never drawn over.
+    for (int16_t y = block.y; y < block.y + block.h; ++y) {
+      n = gb::animRowSpans(block, holes, nHoles, y, parts, gb::kAnimClipMax);
+      for (size_t k = 0; k < n; ++k) {
+        const gb::AnimRect& p = parts[k];
+        tft.setAddrWindow(p.x, y, p.w, 1);
+        tft.pushPixels(px + (y - block.y) * block.w + (p.x - block.x), p.w);
+      }
+    }
   }
   tft.endWrite();
   return 1;

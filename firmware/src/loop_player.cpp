@@ -153,13 +153,14 @@ bool makeRoom(uint32_t need) {
 }
 
 // Streams the pending blob to the temp file, checks length and CRC, then renames it.
+// Cached blobs make room only once the server has answered with the expected blob, so a
+// failed request (404, no connection) never costs a cached loop or a flash write.
 bool download(const char* serverUrl, uint32_t t0) {
   LittleFS.remove(kTmp);
-  if (!makeRoom(pending.bytes)) return false;
   WiFiClient client;
   long len = -1;
   bool ok = openLoopBlob(client, serverUrl, pending.hash, &len) == 200 &&
-            len == static_cast<long>(pending.bytes);
+            len == static_cast<long>(pending.bytes) && makeRoom(pending.bytes);
   if (ok) {
     File f = LittleFS.open(kTmp, "w");
     ok = static_cast<bool>(f);
@@ -218,6 +219,7 @@ void loopsBegin() {
   LittleFS.remove(kTmp);
   // Index the blobs, delete everything else in /l. A removal restarts the scan, so no file is
   // deleted while a directory listing is open. Directories are left alone.
+  // At most 32 removals per boot bound the boot time; any rest goes on the next boot.
   for (uint8_t pass = 0; pass < 4 * gb::kLoopMaxFiles; ++pass) {
     doomed[0] = '\0';
     Dir d = LittleFS.openDir(kDir);
@@ -268,8 +270,10 @@ void loopsFetchPending(const char* serverUrl) {
     return;  // the spec stays pending: the next 200 or 304 tries again after the wait
   }
   fetchBackoff = false;
-  if (!start(pending, now, lastFetchMs)) {
+  if (!start(pending, now, lastFetchMs)) {  // stored but unreadable: drop it, wait as above
     ++fetchFails;
+    fetchBackoff = true;
+    fetchFailedMs = now;
     forget(pending.hash);
   }
   pending.count = 0;

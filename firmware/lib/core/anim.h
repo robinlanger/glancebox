@@ -56,15 +56,27 @@ constexpr size_t kAnimClipMax = 16;
 // counts as 1000. left = true moves the arrows towards smaller x.
 uint16_t animAdvance(uint16_t phase, uint32_t elapsedMs, uint8_t speed, bool left);
 
-// block minus the holes: writes the parts still to draw to out, returns their number.
-// Parts do not overlap and together cover exactly block without the holes. Should cap not
-// suffice, the result is the whole block as one part (cap 0: none), so no pixel of the new
-// frame is lost; the arrows are drawn again on the next tick.
-// Callers pass cap = kAnimClipMax. Within the device limits (at most kAnimMaxTracks
-// non-overlapping holes) that fallback cannot occur at this cap: a brute-force check over
-// 3 million random cases peaked at 7 parts.
+// block minus the holes: writes the parts still to draw to out and their number to *count.
+// Parts do not overlap and together cover exactly block without the holes (holes may
+// overlap each other). False when more than min(cap, kAnimClipMax) parts would be needed;
+// out and *count are then not usable.
+// With tracks only (at most kAnimMaxTracks, rows not overlapping) a brute-force check over
+// 3 million random cases peaked at 7 parts. With loop regions it is NOT bounded by
+// kAnimClipMax: four 4x4-or-larger loop regions in one 16x16 block can need 21 parts, four
+// tracks plus four loop regions 27 (test_anim_clip_eight_holes). Callers then fall back to
+// animRowSpans, whose bound is proven.
+bool animClipExact(const AnimRect& block, const AnimRect* holes, size_t nHoles, AnimRect* out,
+                   size_t cap, size_t* count);
+// animClipExact, but should cap not suffice the result is the whole block as one part (cap 0:
+// none), so no pixel of the new frame is lost; the arrows are drawn again on the next tick.
 size_t animClip(const AnimRect& block, const AnimRect* holes, size_t nHoles, AnimRect* out,
                 size_t cap);
+// Row y of block minus the holes, as spans of height 1, left to right; 0 if y is outside the
+// block. Never more than nHoles + 1 spans (each hole splits at most one span in two), so
+// cap >= nHoles + 1 always gives the exact result. A smaller cap that does not suffice gives
+// the whole row as one span.
+size_t animRowSpans(const AnimRect& block, const AnimRect* holes, size_t nHoles, int32_t y,
+                    AnimRect* out, size_t cap);
 
 struct AnimStats {
   uint8_t tracks;        // running now
