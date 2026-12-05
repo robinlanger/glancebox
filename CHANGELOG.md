@@ -4,6 +4,66 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/). Firmware and server share one version (`VERSION`).
 
+## [0.10.0]
+
+Pages can move. A page marks small parts of its picture with `data-loop`; the server records
+their CSS animation as frames, and the display keeps them in its flash memory and plays them in
+an endless loop. The clock, weather, bahn, kuma and printer pages got small, calm animations, and
+the new `pet` page shows a pixel owl. Update the server and the firmware: movement needs firmware
+0.10.0. Older firmware keeps showing every page as a still picture, without errors.
+
+The first time a page with a new animation is shown, the display downloads it (up to about
+160 kB). Meanwhile it shows the still picture, and the display's own web page does not answer for
+up to a few seconds. After that the loop plays from the display's flash memory.
+
+Checked with server tests, browser tests and firmware tests without a device. This
+implementation has not run on a real display yet: an earlier throwaway prototype of the same idea
+ran on one SmallTV Ultra, this code did not. There was no smoketest on hardware and no 24 h soak
+for this release.
+
+### Added
+
+- Animated regions for script pages: mark an element with `data-loop` (loop length in ms,
+  80 to 60000) and optionally `data-fps` (0.5 to 12, default 8), `data-bpp` (`4` or `8`,
+  default 4) and `data-scale` (1 to 8 for pixel art, default 1). At most 4 regions per page,
+  2 to 48 frames per region, together at most 160 000 bytes. A region that breaks a rule is not
+  animated; the page shows it as a still picture and the log says why. See
+  [Writing your own pages](docs/en/writing-pages.md#animated-regions).
+- The server sends a frame's animated regions in the `X-Loop` response header and serves their
+  data at `GET /api/v1/loop/<hash>`, without a login like the frame itself. Same content always
+  has the same hash, also after a restart. A page that makes more than 30 different loops in
+  24 hours gets only still pictures until the day is over, to spare the display's flash memory.
+- Firmware: plays the loops. It keeps up to 8 of them in flash (at most 600 kB, the one not used
+  for the longest time goes first), checks length and checksum before a download is used, and
+  tries a failed download again after 30 seconds at the earliest. Any failure leaves the still
+  picture. The loop stops on a page change, the status screen and during a firmware update.
+- New page `pet`: a pixel owl that types while Claude Code works and sleeps when it is quiet.
+  Options `state` (`auto`, `working`, `sleeping`), `scale` (3 to 6) and `lang`. `auto` needs the
+  Claude usage hook of the `ai` page and a `push_key`. See [pet](docs/en/templates/pet.md).
+- New option `animations` in `config.yaml` (default `true`). `false` turns all loops off; the
+  display then shows only still pictures. The moving arrows of the `energy` page are a separate
+  mechanism and keep their own option `animate`.
+- `/status` on the device: `loop_active`, `loop_fetch_fails`, `loop_last_fetch_ms`, `fs_free`,
+  `loop_cache_files` and `loops`, a list of the last loops with size, frames, drawing time
+  (`draw_avg_us`, `draw_max_us`), missed frames (`late`), run time and download time.
+- `tools/loop_sim.py` renders the sample pages as animated PNGs, the way the display would play
+  them.
+
+### Changed
+
+- `clock`: the colon blinks once a second.
+- `weather`: the icon moves: sun rays turn, clouds and fog drift, rain and snow fall, the bolt
+  flickers and stars twinkle.
+- `bahn`: a small train runs along a strip under the title bar.
+- `kuma`: the ring around the green check pulses; when something is down, the red dots of the
+  failed services blink.
+- `printer`: while a print runs, a small nozzle moves left of the title, and the title starts a
+  little further right. The progress bar does not move.
+- Template pages, also your own: the server now stops all CSS animations at their start (time
+  0) before it takes the picture. A page with an animation therefore always shows the same
+  moment of it; before, the picture showed whatever moment the screenshot happened to catch.
+  Nothing moves unless the page uses `data-loop`. `url` pages are unchanged.
+
 ## [0.9.0]
 
 A new look for all built-in pages. On the real panel the old very dark blue-grey background

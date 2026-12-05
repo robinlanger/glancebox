@@ -85,6 +85,81 @@ Werte werden automatisch HTML-maskiert. Die Fläche ist genau 240x240 Pixel gro�
 
 Neue CSS-Variablen: `--green` (`rgb(48,209,88)`), `--blue` (`rgb(64,156,255)`) und `--header-alert` (`rgb(200,25,30)`).
 
+## Bewegte Bereiche
+
+Eine Skript-Seite kann kleine Teile ihres Bilds bewegen: einen blinkenden Punkt, ein drehendes Icon, einen kleinen Zug. Du schreibst eine normale CSS-Animation und markierst das Element mit `data-loop`. Der Server nimmt die Animation als einige Einzelbilder auf und schickt sie einmal an das Display. Das Display legt sie in seinem Flash-Speicher ab und spielt sie in einer Endlosschleife ab. Firmware-Code schreibst du dafür nicht.
+
+Bewegung braucht Firmware 0.10.0 oder neuer. Ältere Firmware zeigt die Seite als Standbild, ohne Fehler.
+
+### Einen Bereich markieren
+
+Setze diese Attribute an das Element, das sich bewegt. Seine CSS-Animationen und die seiner Kinder bilden die Schleife.
+
+| Attribut | Bedeutung | Standard | Erlaubt |
+| --- | --- | --- | --- |
+| `data-loop` | Länge der Schleife in Millisekunden | Pflicht | 80 bis 60000 |
+| `data-fps` | Bilder pro Sekunde | 8 | 0,5 bis 12 |
+| `data-bpp` | Farben: `4` (16 Farben) oder `8` (256 Farben) | 4 | 4 oder 8 |
+| `data-scale` | Pixelgröße für Pixelkunst, eine ganze Zahl | 1 | 1 bis 8 |
+
+Die Zahl der Bilder ist `data-loop` × `data-fps` / 1000, gerundet. Sie muss zwischen 2 und 48 liegen, und ein Bild muss zwischen 40 und 2000 ms dauern. Weitere Grenzen:
+
+- Höchstens 4 Bereiche pro Seite.
+- Ein Bereich ist mindestens 4x4 Pixel groß und liegt ganz im 240x240-Bild.
+- Bereiche dürfen sich nicht überlappen.
+- Mit `data-scale` müssen Breite und Höhe des Elements durch den Wert teilbar sein.
+
+Verstößt ein Bereich gegen eine Regel, animiert ihn der Server nicht, und die Seite zeigt ihn als Standbild. Das Log nennt die Seite, den Bereich (gezählt ab 0) und den Grund, zum Beispiel `pages[2] (mypage): loop region 0 ignored: data-fps must be 0.5..12`.
+
+### Beispiel: ein blinkender Punkt
+
+`template.html`:
+
+```html
+{% extends "base.html" %}
+{% block head %}<style>
+.box{position:absolute;left:104px;top:104px;width:32px;height:32px;background:var(--bg)}
+.dot{position:absolute;left:6px;top:6px;width:20px;height:20px;border-radius:50%;
+     background:var(--green);animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+</style>{% endblock %}
+{% block body %}
+<h1 style="margin:20px;font-size:28px">{{ title }}</h1>
+<div class="box" data-loop="1000" data-fps="2"><div class="dot"></div></div>
+{% endblock %}
+```
+
+Die Schleife ist 1000 ms lang mit 2 Bildern pro Sekunde, hat also 2 Bilder: Punkt an, Punkt aus. Die Box hat einen eigenen Hintergrund, damit nichts anderes von der Seite hineinragt. Der Titel gehört nicht zur Schleife und darf sich beliebig ändern.
+
+### Regeln für eine gute Schleife
+
+- **Aufgenommen werden nur CSS-Animationen** (`animation` mit `@keyframes`). JavaScript, das die Seite mit einem Timer ändert, wird nicht aufgenommen.
+- **Das Bild zum Zeitpunkt 0 ist das Standbild.** Der Server hält alle Animationen an ihrem Anfang an und macht das normale Bild. Genau das zeigt ältere Firmware, und neue Firmware zeigt es, bis die Schleife bereit ist. Der Anfang sollte also auch allein gut aussehen.
+- **Lass die Animation innerhalb von `data-loop` wiederholen.** Ihre Dauer sollte `data-loop` sein oder `data-loop` glatt teilen, sonst springt die Schleife am Ende. Animationen außerhalb eines markierten Bereichs bleiben an ihrem Anfang stehen.
+- **Der Bereich ist ein Rechteck des Bildschirms.** Alles in der Box des Elements gehört zur Schleife, auch was dahinter liegt oder hineinragt. Gib dem Element einen eigenen Hintergrund wie im Beispiel.
+- **Keine wechselnden Daten im Bereich.** Setze keine Uhrzeit, keinen Messwert und keinen Namen in einen Bereich und lass nichts davon in seine Box ragen. Jeder neue Inhalt ist eine neue Datei auf dem Display, geschrieben in seinen Flash-Speicher. Um den Flash zu schonen, hört der Server auf, eine Seite zu animieren, die mehr als 30 verschiedene Schleifen in 24 Stunden erzeugt. Er schickt für diese Seite dann nur noch Standbilder, bis der Tag um ist, und schreibt `loops dropped: too many new animations today` ins Log. Gleicher Inhalt ergibt immer dieselbe Datei, auch nach einem Neustart des Servers.
+- **Halte Bereiche klein.** Die Daten aller Bereiche einer Seite müssen in 160 000 Bytes (etwa 160 kB) passen. Ein Bereich braucht etwa `Bilder × Höhe × Breite × bpp / 8` Bytes, dazu 32 Bytes (4 bpp) oder 512 Bytes (8 bpp) für seine Farben. Mit `data-scale` teilst du Breite und Höhe vorher durch den Wert. Ein Wetter-Icon mit 70x56 Pixeln, 16 Bildern und 8 bpp braucht etwa 63 kB. Der Punkt oben braucht etwa 1 kB. Ein größerer Bereich braucht auch beim ersten Mal länger zum Laden.
+- **Nimm `data-scale` für Pixelkunst.** Mit `data-scale="4"` behält der Server nur jedes vierte Pixel in beide Richtungen, und das Display macht daraus wieder je einen 4x4-Block. Zeichne deine Grafik so, dass jedes Grafik-Pixel genau 4x4 Bildschirm-Pixel groß ist (`image-rendering: pixelated`). Die Eule der Seite `pet` (128x128 Pixel) braucht so etwa 6 kB statt etwa 98 kB.
+- **Nimm `data-bpp="8"` nur, wenn 16 Farben nicht reichen**, zum Beispiel für weiche Kanten. Es verdoppelt die Größe.
+
+### Was das Display macht
+
+Wird eine Seite mit einer neuen Schleife zum ersten Mal gezeigt, zeichnet das Display das Standbild und lädt danach die Schleife (bis etwa 160 kB). In dieser Zeit steht das Bild still, und die eigene Webseite des Displays antwortet bis zu einige Sekunden lang nicht. Danach spielt das Display die Schleife aus seinem Flash-Speicher ab. Es behält bis zu 8 Schleifen; ist kein Platz mehr, wird die am längsten nicht benutzte gelöscht. Schlägt das Laden fehl, bleibt das Standbild, und das Display versucht es frühestens nach 30 Sekunden wieder.
+
+Die Geräteseite `/status` zeigt die Schleifen: `loop_active` (Bereiche, die gerade laufen), `loop_cache_files`, `fs_free` (freier Flash in Bytes), `loop_fetch_fails`, `loop_last_fetch_ms` und unter `loops` die letzten Schleifen mit Größe, Bildern, Zeichenzeit (`draw_avg_us`, `draw_max_us`) und verpassten Bildern (`late`).
+
+Mit `animations: false` in der `config.yaml` schaltest du alle Schleifen ab (siehe [Konfiguration](configuration.md)). Das Display zeigt dann nur Standbilder. `url`-Seiten und die Seite `energy` bekommen keine Schleifen; die laufenden Pfeile der Seite `energy` arbeiten anders und haben ihre eigene Option `animate`. Die Vorschau auf der Webseite des Servers zeigt das Standbild.
+
+### Vorschau einer Schleife
+
+In einer Kopie des Repositorys rendert `tools/loop_sim.py` Seiten als animiertes PNG, so wie das Display sie abspielen würde, und gibt die Größe jeder Schleife aus:
+
+```sh
+server/.venv/bin/python tools/loop_sim.py /tmp/loops clock weather
+```
+
+Es rendert die Beispiele aus `tools/render_previews.py` (alle, wenn du keinen Namen angibst). Um deine eigene Seite dort zu testen, lege ihren Ordner in `pages/` und trage ein Beispiel mit Testdaten in `SAMPLES` in dieser Datei ein.
+
 ## Daten, die an den Server geschickt werden
 
 Manche Daten kann der Server nicht selbst abholen, weil es sie nur auf einem anderen Rechner gibt. Dieser Rechner kann sie stattdessen an den Server schicken, und deine Seite liest die jeweils letzte Sendung. Das ist nur für dein Heimnetz (LAN) gedacht.
