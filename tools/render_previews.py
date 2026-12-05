@@ -218,20 +218,25 @@ def _homeassistant_sizes(data: dict) -> None:
         item["size"] = size_class(item["value"], item["unit"], data["layout"], len(items))
 
 
+def sample_html(name: str) -> tuple[str, Anim | None]:
+    """The rendered template of sample `name` and its arrow animation (energy only)."""
+    ptype, options, data = SAMPLES[name]
+    anim = None
+    if ptype == "homeassistant":
+        _homeassistant_sizes(data)
+    elif ptype == "energy":
+        data, anim = _energy_data(options, data)
+    elif ptype == "printer":
+        data = _printer_data(options, data)
+    page_dir = PAGES / ptype
+    return _jinja_env([page_dir]).get_template("template.html").render(**data), anim
+
+
 async def render_all(names: list[str]) -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     async with Renderer() as renderer:
         for name in names:
-            ptype, options, data = SAMPLES[name]
-            anim = None
-            if ptype == "homeassistant":
-                _homeassistant_sizes(data)
-            elif ptype == "energy":
-                data, anim = _energy_data(options, data)
-            elif ptype == "printer":
-                data = _printer_data(options, data)
-            page_dir = PAGES / ptype
-            html = _jinja_env([page_dir]).get_template("template.html").render(**data)
+            html, anim = sample_html(name)
             jpeg = await renderer.render_html(html)
             img = Image.open(io.BytesIO(jpeg)).convert("RGB")
             if anim is not None:
