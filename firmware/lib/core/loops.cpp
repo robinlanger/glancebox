@@ -169,6 +169,67 @@ void loopExpandRow(const uint8_t* src, const LoopRegion& r, const uint16_t* pal,
   }
 }
 
+bool loopSpecEqual(const LoopSpec& a, const LoopSpec& b) {
+  if (a.count != b.count || a.bytes != b.bytes || a.crc != b.crc) return false;
+  if (strncmp(a.hash, b.hash, sizeof(a.hash)) != 0) return false;
+  if (a.count > kLoopMaxRegions) return false;
+  for (uint8_t i = 0; i < a.count; ++i) {
+    const LoopRegion& p = a.regions[i];
+    const LoopRegion& q = b.regions[i];
+    if (p.x != q.x || p.y != q.y || p.w != q.w || p.h != q.h || p.frames != q.frames ||
+        p.ms != q.ms || p.bpp != q.bpp || p.scale != q.scale) {
+      return false;
+    }
+  }
+  return true;
+}
+
+uint32_t loopFramesDue(uint32_t nowMs, uint32_t* dueMs, uint16_t ms) {
+  const int32_t over = static_cast<int32_t>(nowMs - *dueMs);
+  if (over < 0) return 0;
+  const uint32_t step = ms > 0 ? ms : 1;
+  const uint32_t n = 1 + static_cast<uint32_t>(over) / step;
+  *dueMs += n * step;
+  return n;
+}
+
+void LoopFetchPolicy::expire(uint32_t nowMs) {
+  while (n_ > 0 && nowMs - starts_[first_] >= kWindowMs) {
+    first_ = static_cast<uint8_t>((first_ + 1) % kStartsPerHour);
+    --n_;
+  }
+}
+
+uint32_t LoopFetchPolicy::waitMs() const {
+  if (failures_ == 0) return 0;
+  uint32_t wait = kFirstWaitMs;
+  for (uint8_t k = 1; k < failures_ && wait < kMaxWaitMs; ++k) wait *= 2;
+  return wait < kMaxWaitMs ? wait : kMaxWaitMs;
+}
+
+bool LoopFetchPolicy::allow(uint32_t nowMs) {
+  expire(nowMs);
+  if (failures_ != 0 && nowMs - failedMs_ < waitMs()) return false;
+  return n_ < kStartsPerHour;
+}
+
+void LoopFetchPolicy::onStart(uint32_t nowMs) {
+  expire(nowMs);
+  if (n_ == kStartsPerHour) {  // callers ask allow() first; never lose the newest start
+    first_ = static_cast<uint8_t>((first_ + 1) % kStartsPerHour);
+    --n_;
+  }
+  starts_[(first_ + n_) % kStartsPerHour] = nowMs;
+  ++n_;
+}
+
+void LoopFetchPolicy::onFailure(uint32_t nowMs) {
+  if (failures_ < 0xFF) ++failures_;
+  failedMs_ = nowMs;
+}
+
+void LoopFetchPolicy::onSuccess() { failures_ = 0; }
+
 void LoopCache::clear() {
   count_ = 0;
   clock_ = 0;

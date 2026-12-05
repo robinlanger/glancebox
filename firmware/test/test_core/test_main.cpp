@@ -2522,6 +2522,174 @@ void test_loop_cache_has_checks_size() {
   TEST_ASSERT_EQUAL_UINT8(gb::kLoopMaxFiles, c.count());
 }
 
+void test_loop_spec_equal() {
+  gb::LoopSpec a, b;
+  TEST_ASSERT_TRUE(loopOk(kFourLoops, &a));
+  TEST_ASSERT_TRUE(loopOk(kFourLoops, &b));
+  TEST_ASSERT_TRUE(gb::loopSpecEqual(a, b));
+  // the same blob at another place: the hash alone does not tell
+  b.regions[0].x = 4;
+  TEST_ASSERT_FALSE(gb::loopSpecEqual(a, b));
+  // every field of every region counts
+  for (int region = 0; region < 4; ++region) {
+    for (int field = 0; field < 8; ++field) {
+      TEST_ASSERT_TRUE(loopOk(kFourLoops, &b));
+      gb::LoopRegion& r = b.regions[region];
+      switch (field) {
+        case 0: ++r.x; break;
+        case 1: ++r.y; break;
+        case 2: ++r.w; break;
+        case 3: ++r.h; break;
+        case 4: ++r.frames; break;
+        case 5: ++r.ms; break;
+        case 6: r.bpp = r.bpp == 4 ? 8 : 4; break;
+        default: ++r.scale; break;
+      }
+      TEST_ASSERT_FALSE(gb::loopSpecEqual(a, b));
+    }
+  }
+  TEST_ASSERT_TRUE(loopOk(kFourLoops, &b));
+  b.hash[15] = '0';
+  TEST_ASSERT_FALSE(gb::loopSpecEqual(a, b));
+  TEST_ASSERT_TRUE(loopOk(kFourLoops, &b));
+  b.crc ^= 1;
+  TEST_ASSERT_FALSE(gb::loopSpecEqual(a, b));
+  TEST_ASSERT_TRUE(loopOk(kFourLoops, &b));
+  b.bytes += 1;
+  TEST_ASSERT_FALSE(gb::loopSpecEqual(a, b));
+  TEST_ASSERT_TRUE(loopOk(kFourLoops, &b));
+  b.count = 3;
+  TEST_ASSERT_FALSE(gb::loopSpecEqual(a, b));
+  // regions beyond count do not matter
+  gb::LoopSpec c = a, d = a;
+  c.count = d.count = 1;
+  d.regions[3].x = 0;
+  TEST_ASSERT_TRUE(gb::loopSpecEqual(c, d));
+}
+
+void test_loop_frames_due_skips_frames_and_keeps_the_schedule() {
+  uint32_t due = 1000;
+  TEST_ASSERT_EQUAL_UINT32(0, gb::loopFramesDue(999, &due, 100));
+  TEST_ASSERT_EQUAL_UINT32(1000, due);
+  TEST_ASSERT_EQUAL_UINT32(1, gb::loopFramesDue(1000, &due, 100));
+  TEST_ASSERT_EQUAL_UINT32(1100, due);
+  TEST_ASSERT_EQUAL_UINT32(1, gb::loopFramesDue(1199, &due, 100));  // late, but within a frame
+  TEST_ASSERT_EQUAL_UINT32(1200, due);
+  TEST_ASSERT_EQUAL_UINT32(3, gb::loopFramesDue(1450, &due, 100));  // two frames skipped
+  TEST_ASSERT_EQUAL_UINT32(1500, due);  // the rhythm stays: no re-basing on the late tick
+  // millis() wraps
+  due = 0xFFFFFFF0u;
+  TEST_ASSERT_EQUAL_UINT32(0, gb::loopFramesDue(0xFFFFFFE0u, &due, 100));
+  TEST_ASSERT_EQUAL_UINT32(2, gb::loopFramesDue(0x60u, &due, 100));
+  TEST_ASSERT_EQUAL_UINT32(0xFFFFFFF0u + 200, due);
+}
+
+void test_loop_fetch_policy_twelve_writes_per_hour() {
+  gb::LoopFetchPolicy p;
+  const uint32_t t0 = 0xFFFFF000u;  // the hour crosses the millis() wrap
+  for (int i = 0; i < 12; ++i) {
+    TEST_ASSERT_TRUE(p.allow(t0 + i * 60000u));
+    p.onStart(t0 + i * 60000u);
+    p.onSuccess();
+  }
+  TEST_ASSERT_EQUAL_UINT8(12, p.startsInWindow());
+  TEST_ASSERT_FALSE(p.allow(t0 + 12 * 60000u));
+  TEST_ASSERT_FALSE(p.allow(t0 + 3600000u - 1));
+  TEST_ASSERT_TRUE(p.allow(t0 + 3600000u));  // the first start left the window
+  TEST_ASSERT_EQUAL_UINT8(11, p.startsInWindow());
+  p.onStart(t0 + 3600000u);
+  TEST_ASSERT_FALSE(p.allow(t0 + 3600000u + 59999u));
+  TEST_ASSERT_TRUE(p.allow(t0 + 3660000u));  // sliding: the second start left too
+  p.expire(t0 + 10 * 3600000u);
+  TEST_ASSERT_EQUAL_UINT8(0, p.startsInWindow());
+  // onStart without allow never grows beyond the ring
+  for (int i = 0; i < 20; ++i) p.onStart(t0 + 11 * 3600000u + i);
+  TEST_ASSERT_EQUAL_UINT8(12, p.startsInWindow());
+}
+
+void test_loop_fetch_policy_wait_doubles_after_failures() {
+  gb::LoopFetchPolicy p;
+  TEST_ASSERT_EQUAL_UINT32(0, p.waitMs());
+  uint32_t now = 1000;
+  const uint32_t waits[] = {30000, 60000, 120000, 240000, 480000, 960000, 1800000, 1800000};
+  for (uint32_t w : waits) {
+    TEST_ASSERT_TRUE(p.allow(now));
+    p.onFailure(now);  // no answer: no start, only the wait
+    TEST_ASSERT_EQUAL_UINT32(w, p.waitMs());
+    TEST_ASSERT_FALSE(p.allow(now + w - 1));
+    now += w;
+  }
+  for (int i = 0; i < 300; ++i) p.onFailure(now);  // saturates, stays at the cap
+  TEST_ASSERT_EQUAL_UINT32(1800000, p.waitMs());
+  p.onSuccess();
+  TEST_ASSERT_EQUAL_UINT32(0, p.waitMs());
+  TEST_ASSERT_TRUE(p.allow(now));
+  // the wait is wrap-safe
+  gb::LoopFetchPolicy q;
+  q.onFailure(0xFFFFFFFFu - 1000);
+  TEST_ASSERT_FALSE(q.allow(28000));
+  TEST_ASSERT_TRUE(q.allow(29000));
+}
+
+// Golden vector shared with server/tests/test_loops.py (test_golden_vector): both files must
+// hold exactly these values. Region A: 5x4 at 4 bpp (odd stored width, padded rows), region B:
+// 4x4 at 8 bpp and scale 2 (2x2 stored pixels); two frames each.
+const char kGoldenHeader[] =
+    "1;f24e8041d396848a;576;432975eb;0,0,5,4,2,250,4,1;10,0,4,4,2,250,8,2";
+const char kGoldenPalette[] = "ffffe00700f81f00";  // white, green, red, blue, black; then zeros
+const char kGoldenARows[] = "213040213040213040213040" "403120403120403120403120";
+const char kGoldenBRows[] = "0201" "0300" "0003" "0102";
+
+void appendHex(std::vector<uint8_t>* out, const char* hex) {
+  for (size_t i = 0; hex[i] != '\0' && hex[i + 1] != '\0'; i += 2) {
+    unsigned v = 0;
+    sscanf(hex + i, "%2x", &v);
+    out->push_back(static_cast<uint8_t>(v));
+  }
+}
+
+std::vector<uint8_t> goldenBlob() {
+  std::vector<uint8_t> b;
+  appendHex(&b, kGoldenPalette);
+  b.resize(32, 0);
+  appendHex(&b, kGoldenARows);
+  appendHex(&b, kGoldenPalette);
+  b.resize(32 + 24 + 512, 0);
+  appendHex(&b, kGoldenBRows);
+  return b;
+}
+
+void test_loop_golden_vector() {
+  gb::LoopSpec s;
+  TEST_ASSERT_TRUE(loopOk(kGoldenHeader, &s));
+  TEST_ASSERT_EQUAL_UINT8(2, s.count);
+  const std::vector<uint8_t> blob = goldenBlob();
+  TEST_ASSERT_EQUAL_UINT32(576, blob.size());
+  TEST_ASSERT_EQUAL_UINT32(s.bytes, blob.size());
+  TEST_ASSERT_EQUAL_HEX32(s.crc, gb::loopCrc(0, blob.data(), blob.size()));
+  // the palettes as the player reads them: little-endian RGB565
+  uint16_t pal[256];
+  const gb::LoopRegion& a = s.regions[0];
+  const gb::LoopRegion& b = s.regions[1];
+  memcpy(pal, blob.data(), 32);
+  uint16_t line[8];
+  gb::loopExpandRow(blob.data() + 32, a, pal, line);  // frame 0, row 0
+  const uint16_t a0[5] = {0xF800, 0x07E0, 0x001F, 0xFFFF, 0x0000};
+  TEST_ASSERT_EQUAL_HEX16_ARRAY(a0, line, 5);
+  const uint32_t aFrame1 = 32 + 4 * gb::loopRowBytes(a);
+  gb::loopExpandRow(blob.data() + aFrame1, a, pal, line);  // frame 1, row 0
+  const uint16_t a1[5] = {0x0000, 0xFFFF, 0x001F, 0x07E0, 0xF800};
+  TEST_ASSERT_EQUAL_HEX16_ARRAY(a1, line, 5);
+  const uint32_t bBase = gb::loopRegionBytes(a);
+  memcpy(pal, blob.data() + bBase, 512);
+  gb::loopExpandRow(blob.data() + bBase + 512, b, pal, line);  // frame 0, row 0
+  const uint16_t b0[4] = {0xF800, 0xF800, 0x07E0, 0x07E0};
+  TEST_ASSERT_EQUAL_HEX16_ARRAY(b0, line, 4);
+  gb::loopExpandRow(blob.data() + bBase + 512 + gb::loopRowBytes(b), b, pal, line);  // row 1
+  const uint16_t b1[4] = {0x001F, 0x001F, 0xFFFF, 0xFFFF};
+  TEST_ASSERT_EQUAL_HEX16_ARRAY(b1, line, 4);
+}
+
 void test_head_with_x_loop() {
   // The longest X-Anim, the longest four-region X-Loop and every header the server sends.
   std::string anim = "1;0b0d12;232a38";
@@ -2741,6 +2909,11 @@ int main() {
   RUN_TEST(test_loop_cache_never_names_keep);
   RUN_TEST(test_loop_cache_victim_for_fs_reserve_and_sum);
   RUN_TEST(test_loop_cache_has_checks_size);
+  RUN_TEST(test_loop_spec_equal);
+  RUN_TEST(test_loop_frames_due_skips_frames_and_keeps_the_schedule);
+  RUN_TEST(test_loop_fetch_policy_twelve_writes_per_hour);
+  RUN_TEST(test_loop_fetch_policy_wait_doubles_after_failures);
+  RUN_TEST(test_loop_golden_vector);
   RUN_TEST(test_head_with_x_loop);
   RUN_TEST(test_head_bad_x_loop_keeps_head);
   return UNITY_END();

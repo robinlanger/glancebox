@@ -183,6 +183,10 @@ void loop() {
 #endif
 
   if (static_cast<int32_t>(now - nextPollMs) >= 0) pollFrame();
+  if (loopsTakeRefetch()) {  // a loop file went bad: its regions show stale pixels
+    etag[0] = '\0';           // same way as an X-Anim mismatch: fetch the whole frame now
+    nextPollMs = millis();
+  }
   updateBacklight(millis());
   delay(1);  // yield: watchdog, Wi-Fi stack
 }

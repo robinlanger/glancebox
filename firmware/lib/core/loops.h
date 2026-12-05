@@ -53,6 +53,45 @@ uint32_t loopCrc(uint32_t crc, const uint8_t* data, size_t n);
 // exactly r.w screen pixels, each stored pixel repeated r.scale times.
 void loopExpandRow(const uint8_t* src, const LoopRegion& r, const uint16_t* pal, uint16_t* out);
 
+// True when both describe the same blob at the same place: count, hash, bytes, crc and every
+// field of every region. The hash covers only the blob, so a region that moved keeps its hash.
+bool loopSpecEqual(const LoopSpec& a, const LoopSpec& b);
+
+// Frames a region advances at nowMs: 0 when *dueMs lies ahead, else 1 + the whole frame times
+// it is late (skipped frames). *dueMs moves on by that many frame times, so the schedule keeps
+// its rhythm on a slow device. Wrap-safe.
+uint32_t loopFramesDue(uint32_t nowMs, uint32_t* dueMs, uint16_t ms);
+
+// Spares the flash: at most kStartsPerHour started blob writes within any hour, and after
+// consecutive failed downloads a wait that doubles from kFirstWaitMs up to kMaxWaitMs. Pure RAM
+// state, wrap-safe as long as expire() or allow() runs at least once in 49 days.
+class LoopFetchPolicy {
+ public:
+  static constexpr uint8_t kStartsPerHour = 12;
+  static constexpr uint32_t kWindowMs = 3600000;
+  static constexpr uint32_t kFirstWaitMs = 30000;
+  static constexpr uint32_t kMaxWaitMs = 1800000;
+
+  // True when a download may run now: the wait after failures is over and the hour has room.
+  bool allow(uint32_t nowMs);
+  void onStart(uint32_t nowMs);    // a blob write to flash begins
+  void onFailure(uint32_t nowMs);  // any failed download (no answer, 404, short body, bad CRC)
+  void onSuccess();
+  // Forgets starts older than an hour.
+  void expire(uint32_t nowMs);
+  // Started writes within the last hour (after expire()).
+  uint8_t startsInWindow() const { return n_; }
+  // The wait after the current run of failures; 0 without failures.
+  uint32_t waitMs() const;
+
+ private:
+  uint32_t starts_[kStartsPerHour] = {};  // oldest at first_
+  uint8_t first_ = 0;
+  uint8_t n_ = 0;
+  uint8_t failures_ = 0;  // consecutive, saturating
+  uint32_t failedMs_ = 0;
+};
+
 // RAM index of the cached blob files (no flash access): hash, size and use order.
 class LoopCache {
  public:

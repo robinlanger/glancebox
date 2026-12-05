@@ -8,7 +8,6 @@
 
 namespace {
 constexpr size_t kChunk = 1024;
-constexpr uint32_t kRetryMs = 30000;     // earliest next download after a failed one
 constexpr uint32_t kFetchCapMs = 20000;  // whole download: connect, head and body
 constexpr uint8_t kLog = 6;              // loops kept in the /status statistics
 constexpr char kDir[] = "/l";            // the player never touches anything outside it
@@ -19,8 +18,9 @@ bool fsReady = false;
 gb::LoopCache cache;
 gb::LoopSpec active = {};   // count 0: nothing plays
 gb::LoopSpec pending = {};  // count 0: nothing to fetch
-bool fetchBackoff = false;  // the last download failed at fetchFailedMs
-uint32_t fetchFailedMs = 0;
+gb::LoopFetchPolicy fetchPolicy;  // flash writes per hour, wait after failed downloads
+bool refetchFrame = false;  // a blob went bad while playing: its holes hold stale pixels
+bool shown = true;          // the last tick was visible
 
 // Playback state and buffers: static, off the 4 kB stack.
 File blob;
@@ -162,6 +162,7 @@ bool download(const char* serverUrl, uint32_t t0) {
   bool ok = openLoopBlob(client, serverUrl, pending.hash, &len) == 200 &&
             len == static_cast<long>(pending.bytes) && makeRoom(pending.bytes);
   if (ok) {
+    fetchPolicy.onStart(millis());  // from here on the download writes to flash
     File f = LittleFS.open(kTmp, "w");
     ok = static_cast<bool>(f);
     uint32_t left = pending.bytes;
@@ -246,7 +247,9 @@ void loopsStop() {
 }
 
 void loopsOnHead200(const gb::LoopSpec& spec) {
-  if (spec.count != 0 && active.count != 0 && strcmp(spec.hash, active.hash) == 0) return;
+  // Same blob at the same place: keeps playing. The same blob moved (same hash, other regions):
+  // stops and starts again below from the cache, without a download.
+  if (spec.count != 0 && active.count != 0 && gb::loopSpecEqual(spec, active)) return;
   loopsStop();
   if (spec.count == 0 || !fsReady) return;
   if (cache.has(spec.hash, spec.bytes)) {
@@ -257,26 +260,33 @@ void loopsOnHead200(const gb::LoopSpec& spec) {
 }
 
 void loopsFetchPending(const char* serverUrl) {
-  if (pending.count == 0) return;
   const uint32_t t0 = millis();
-  if (fetchBackoff && t0 - fetchFailedMs < kRetryMs) return;
+  fetchPolicy.expire(t0);
+  if (pending.count == 0) return;
+  // Waits after failures and spends at most 12 flash writes per hour; until then the still stays.
+  if (!fetchPolicy.allow(t0)) return;
   const bool ok = download(serverUrl, t0);
   const uint32_t now = millis();
   lastFetchMs = now - t0;
   if (!ok) {
     ++fetchFails;
-    fetchBackoff = true;
-    fetchFailedMs = now;
+    fetchPolicy.onFailure(now);
     return;  // the spec stays pending: the next 200 or 304 tries again after the wait
   }
-  fetchBackoff = false;
-  if (!start(pending, now, lastFetchMs)) {  // stored but unreadable: drop it, wait as above
+  if (start(pending, now, lastFetchMs)) {
+    fetchPolicy.onSuccess();
+  } else {  // stored but unreadable: drop it, wait as above
     ++fetchFails;
-    fetchBackoff = true;
-    fetchFailedMs = now;
+    fetchPolicy.onFailure(now);
     forget(pending.hash);
   }
   pending.count = 0;
+}
+
+bool loopsTakeRefetch() {
+  const bool r = refetchFrame;
+  refetchFrame = false;
+  return r;
 }
 
 uint8_t loopsHoles(gb::AnimRect* out, uint8_t cap) {
@@ -288,32 +298,36 @@ uint8_t loopsHoles(gb::AnimRect* out, uint8_t cap) {
   return n;
 }
 
+// Draws region i with statistics. On a read error the loop stops, its file is deleted and the
+// next poll fetches the whole frame again (the holes hold stale pixels); false then.
+static bool drawCounted(TFT_eSPI& tft, uint8_t i) {
+  const uint32_t t0 = micros();
+  if (!draw(tft, i)) {
+    char hash[17];
+    memcpy(hash, active.hash, sizeof(hash));
+    loopsStop();
+    forget(hash);
+    refetchFrame = true;
+    return false;
+  }
+  const uint32_t us = micros() - t0;
+  Stat& st = stats[statPos];
+  ++st.frames;
+  st.drawUs += us;
+  if (us > st.drawMaxUs) st.drawMaxUs = us;
+  return true;
+}
+
 void loopsTick(TFT_eSPI& tft, uint32_t now, bool visible) {
+  // Switched on again: frames decoded while dark left the holes undrawn.
+  const bool woke = visible && !shown;
+  shown = visible;
   for (uint8_t i = 0; i < active.count; ++i) {
-    const int32_t over = static_cast<int32_t>(now - dueMs[i]);
-    if (over < 0) continue;
-    const uint16_t ms = active.regions[i].ms;
-    frame[i] = static_cast<uint8_t>((frame[i] + 1) % active.regions[i].frames);
-    Stat& st = stats[statPos];
-    if (over > ms) {  // fell behind by more than a frame: do not try to catch up
-      ++st.late;
-      dueMs[i] = now + ms;
-    } else {
-      dueMs[i] += ms;
-    }
-    if (!visible) continue;
-    const uint32_t t0 = micros();
-    if (!draw(tft, i)) {  // the file went bad: stop and fetch it again with the next frame
-      char hash[17];
-      memcpy(hash, active.hash, sizeof(hash));
-      loopsStop();
-      forget(hash);
-      return;
-    }
-    const uint32_t us = micros() - t0;
-    ++st.frames;
-    st.drawUs += us;
-    if (us > st.drawMaxUs) st.drawMaxUs = us;
+    const uint32_t n = gb::loopFramesDue(now, &dueMs[i], active.regions[i].ms);
+    if (n == 0 && !woke) continue;
+    if (n > 1) ++stats[statPos].late;  // skipped frames instead of slowing down
+    frame[i] = static_cast<uint8_t>((frame[i] + n) % active.regions[i].frames);
+    if (visible && !drawCounted(tft, i)) return;
   }
 }
 
@@ -323,6 +337,9 @@ String loopsStatusJson() {
   s += active.count;
   s += F(",\"loop_fetch_fails\":");
   s += fetchFails;
+  s += F(",\"loop_writes_hour\":");
+  fetchPolicy.expire(millis());
+  s += fetchPolicy.startsInWindow();
   s += F(",\"loop_last_fetch_ms\":");
   s += lastFetchMs;
   s += F(",\"fs_free\":");
