@@ -82,6 +82,7 @@ bool parseHttpHead(const char* data, size_t len, HttpHead* out) {
   out->nextIn = -1;
   out->localSec = -1;
   out->anim.count = 0;
+  out->loop.count = 0;
   if (data == nullptr || !wellFormed(data, len)) return false;
 
   long length = -1;
@@ -89,6 +90,7 @@ bool parseHttpHead(const char* data, size_t len, HttpHead* out) {
   bool lengthBad = false;
   bool transferEncoding = false;
   bool animSeen = false;
+  bool loopSeen = false;
   bool statusLine = true;
   size_t pos = 0;
   while (pos < len) {
@@ -141,6 +143,14 @@ bool parseHttpHead(const char* data, size_t len, HttpHead* out) {
         parseAnim(v, vn, &out->anim);
       }
       animSeen = true;
+    } else if (spanIs(line, nameLen, "x-loop")) {
+      // Same rule as X-Anim: an invalid or repeated X-Loop only drops the loop.
+      if (loopSeen) {
+        out->loop.count = 0;
+      } else {
+        parseLoop(v, vn, &out->loop);
+      }
+      loopSeen = true;
     }
   }
   if (lengthSeen && !lengthBad && !transferEncoding) out->contentLength = length;

@@ -1,5 +1,6 @@
 #include <unity.h>
 
+#include <cstdio>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -9,6 +10,7 @@
 #include "boot_guard.h"
 #include "frame_poll.h"
 #include "http_head.h"
+#include "loops.h"
 #include "ota_check.h"
 #include "night.h"
 #include "ota_flow.h"
@@ -2105,6 +2107,333 @@ void test_access_success_resets_counter() {
   TEST_ASSERT_FALSE(t.locked(1000));
 }
 
+// ---- X-Loop (loops.h) ----
+
+bool loopOk(const char* v, gb::LoopSpec* s) { return gb::parseLoop(v, strlen(v), s); }
+
+const char kFourLoops[] =
+    "1;0123456789abcdef;4688;cbf43926;"
+    "0,0,8,4,2,250,4,1;"            // 32 + 2*4*4 = 64
+    "20,0,16,16,4,100,8,2;"         // 512 + 4*8*8 = 768
+    "40,40,128,128,6,160,4,4;"      // 32 + 6*32*16 = 3104
+    "200,200,40,40,48,2000,4,8";    // 32 + 48*5*3 = 752
+
+void test_loop_parse_one_region() {
+  // 8x4, 2 frames, 4 bpp, scale 1 -> 32 + 2*4*4 = 64 bytes
+  const char* v = "1;0123456789abcdef;64;00c0ffee;10,20,8,4,2,250,4,1";
+  gb::LoopSpec s;
+  TEST_ASSERT_TRUE(gb::parseLoop(v, strlen(v), &s));
+  TEST_ASSERT_EQUAL_UINT8(1, s.count);
+  TEST_ASSERT_EQUAL_STRING("0123456789abcdef", s.hash);
+  TEST_ASSERT_EQUAL_HEX32(0x00c0ffee, s.crc);
+  TEST_ASSERT_EQUAL_UINT32(64, s.bytes);
+  const gb::LoopRegion& r = s.regions[0];
+  TEST_ASSERT_EQUAL(10, r.x);
+  TEST_ASSERT_EQUAL(20, r.y);
+  TEST_ASSERT_EQUAL(8, r.w);
+  TEST_ASSERT_EQUAL(4, r.h);
+  TEST_ASSERT_EQUAL_UINT8(2, r.frames);
+  TEST_ASSERT_EQUAL_UINT16(250, r.ms);
+  TEST_ASSERT_EQUAL_UINT8(4, r.bpp);
+  TEST_ASSERT_EQUAL_UINT8(1, s.regions[0].scale);
+  TEST_ASSERT_EQUAL_UINT32(4, gb::loopRowBytes(r));
+  TEST_ASSERT_EQUAL_UINT32(64, gb::loopRegionBytes(r));
+}
+
+void test_loop_parse_scaled_region() {
+  // 128x128 at scale 4: 32x32 stored pixels, 16 bytes per row -> 32 + 6*32*16 = 3104
+  const char* v = "1;ffffffffffffffff;3104;ffffffff;40,40,128,128,6,160,4,4";
+  gb::LoopSpec s;
+  TEST_ASSERT_TRUE(loopOk(v, &s));
+  TEST_ASSERT_EQUAL_UINT8(1, s.count);
+  TEST_ASSERT_EQUAL_HEX32(0xffffffff, s.crc);
+  TEST_ASSERT_EQUAL_UINT8(4, s.regions[0].scale);
+  TEST_ASSERT_EQUAL_UINT32(16, gb::loopRowBytes(s.regions[0]));
+  TEST_ASSERT_EQUAL_UINT32(3104, gb::loopRegionBytes(s.regions[0]));
+  // odd stored width at 4 bpp is padded: 40/8 = 5 pixels -> 3 bytes
+  gb::LoopRegion odd{0, 0, 40, 40, 2, 100, 4, 8};
+  TEST_ASSERT_EQUAL_UINT32(3, gb::loopRowBytes(odd));
+  TEST_ASSERT_EQUAL_UINT32(32 + 2 * 5 * 3, gb::loopRegionBytes(odd));
+}
+
+void test_loop_parse_four_regions() {
+  gb::LoopSpec s;
+  TEST_ASSERT_TRUE(loopOk(kFourLoops, &s));
+  TEST_ASSERT_EQUAL_UINT8(4, s.count);
+  TEST_ASSERT_EQUAL_UINT32(4688, s.bytes);
+  TEST_ASSERT_EQUAL_HEX32(0xcbf43926, s.crc);
+  TEST_ASSERT_EQUAL(20, s.regions[1].x);
+  TEST_ASSERT_EQUAL_UINT8(8, s.regions[1].bpp);
+  TEST_ASSERT_EQUAL_UINT8(2, s.regions[1].scale);
+  TEST_ASSERT_EQUAL_UINT8(48, s.regions[3].frames);
+  TEST_ASSERT_EQUAL_UINT16(2000, s.regions[3].ms);
+  TEST_ASSERT_EQUAL_UINT8(8, s.regions[3].scale);
+  uint32_t sum = 0;
+  for (uint8_t i = 0; i < s.count; ++i) sum += gb::loopRegionBytes(s.regions[i]);
+  TEST_ASSERT_EQUAL_UINT32(s.bytes, sum);
+}
+
+void test_loop_parse_rejects() {
+  const char* bad[] = {
+      "2;0123456789abcdef;64;00c0ffee;10,20,8,4,2,250,4,1",   // version 2
+      "1;0123456789abcde;64;00c0ffee;10,20,8,4,2,250,4,1",    // 15-char hash
+      "1;0123456789abcdef0;64;00c0ffee;10,20,8,4,2,250,4,1",  // 17-char hash
+      "1;0123456789ABCDEF;64;00c0ffee;10,20,8,4,2,250,4,1",   // uppercase hash
+      "1;0123456789abcdef;65;00c0ffee;10,20,8,4,2,250,4,1",   // bytes mismatch
+      "1;0123456789abcdef;160001;00c0ffee;10,20,8,4,2,250,4,1",
+      "1;0123456789abcdef;173312;00c0ffee;0,0,240,240,3,100,8,1",  // sum matches, over limit
+      ("1;0123456789abcdef;320;00c0ffee;0,0,8,4,2,250,4,1;10,0,8,4,2,250,4,1;"
+       "20,0,8,4,2,250,4,1;30,0,8,4,2,250,4,1;40,0,8,4,2,250,4,1"),  // 5 regions
+      "1;0123456789abcdef;48;00c0ffee;10,20,8,4,1,250,4,1",    // frames 1
+      "1;0123456789abcdef;816;00c0ffee;10,20,8,4,49,250,4,1",  // frames 49
+      "1;0123456789abcdef;64;00c0ffee;10,20,8,4,2,39,4,1",     // ms 39
+      "1;0123456789abcdef;64;00c0ffee;10,20,8,4,2,2001,4,1",   // ms 2001
+      "1;0123456789abcdef;24;00c0ffee;10,20,8,4,2,250,2,1",    // bpp 2
+      "1;0123456789abcdef;64;00c0ffee;10,20,8,4,2,250,4,0",    // scale 0
+      "1;0123456789abcdef;36;00c0ffee;10,20,18,18,2,250,4,9",  // scale 9
+      "1;0123456789abcdef;40;00c0ffee;10,20,9,4,2,250,4,2",    // w % scale != 0
+      "1;0123456789abcdef;40;00c0ffee;10,20,4,6,2,250,4,4",    // h % scale != 0
+      "1;0123456789abcdef;64;00c0ffee;233,20,8,4,2,250,4,1",   // x+w 241
+      "1;0123456789abcdef;64;00c0ffee;10,237,8,4,2,250,4,1",   // y+h 241
+      "1;0123456789abcdef;48;00c0ffee;10,20,3,4,2,250,4,1",    // w 3
+      "1;0123456789abcdef;48;00c0ffee;10,20,8,3,2,250,4,1",    // h 3
+      "1;0123456789abcdef;64;00c0ffee;10,20,8,4,2,250,4,1;",   // trailing ';'
+      "",                                                       // empty value
+      "1;0123456789abcdef;64;10,20,8,4,2,250,4,1",              // missing crc field
+      "1;0123456789abcdef;64;00C0FFEE;10,20,8,4,2,250,4,1",    // uppercase crc
+      "1;0123456789abcdef;64;0c0ffee;10,20,8,4,2,250,4,1",     // 7-digit crc
+      "1;0123456789abcdef;64;00c0ffee",                         // no region
+      "1;0123456789abcdef;64;00c0ffee;",                        // empty region
+      "1;0123456789abcdef;64;00c0ffee;10,20,8,4,2,250,4",      // 7 fields
+      "1;0123456789abcdef;64;00c0ffee;10,20,8,4,2,250,4,1,1",  // 9 fields
+      "1;0123456789abcdef;064;00c0ffee;10,20,8,4,2,250,4,1",   // leading zero
+      "1;0123456789abcdef;64;00c0ffee;10,-20,8,4,2,250,4,1",   // sign
+      "1;0123456789abcdef;64;00c0ffee;10, 20,8,4,2,250,4,1",   // blank inside
+      "01;0123456789abcdef;64;00c0ffee;10,20,8,4,2,250,4,1",   // version 01
+  };
+  for (const char* v : bad) {
+    gb::LoopSpec s;
+    TEST_ASSERT_TRUE(loopOk(kFourLoops, &s));  // a previous value must not survive
+    TEST_ASSERT_FALSE_MESSAGE(loopOk(v, &s), v);
+    TEST_ASSERT_EQUAL_UINT8_MESSAGE(0, s.count, v);
+  }
+  // exactly the blob limit: 512 + 32*28*178 = 160000
+  gb::LoopSpec s;
+  TEST_ASSERT_TRUE(loopOk("1;0123456789abcdef;160000;00c0ffee;0,0,178,28,32,100,8,1", &s));
+  // len is honoured: the same value cut before the last digit is invalid
+  const char* v = "1;0123456789abcdef;64;00c0ffee;10,20,8,4,2,250,4,1";
+  TEST_ASSERT_FALSE(gb::parseLoop(v, strlen(v) - 1, &s));
+  TEST_ASSERT_FALSE(gb::parseLoop(nullptr, 0, &s));
+  TEST_ASSERT_FALSE(gb::parseLoop(v, strlen(v), nullptr));
+}
+
+void test_loop_crc_matches_zlib() {
+  const uint8_t* d = reinterpret_cast<const uint8_t*>("123456789");
+  TEST_ASSERT_EQUAL_HEX32(0xCBF43926, gb::loopCrc(0, d, 9));
+  TEST_ASSERT_EQUAL_HEX32(0xCBF43926, gb::loopCrc(gb::loopCrc(0, d, 4), d + 4, 5));
+  TEST_ASSERT_EQUAL_HEX32(0, gb::loopCrc(0, d, 0));
+  const uint8_t zeros[4] = {0, 0, 0, 0};
+  TEST_ASSERT_EQUAL_HEX32(0x2144DF1C, gb::loopCrc(0, zeros, 4));  // zlib.crc32(b"\0" * 4)
+}
+
+void test_loop_expand_row_4bpp_scale1() {
+  const uint16_t pal[16] = {0x1111, 0x2222, 0x3333, 0x4444, 0, 0, 0, 0,
+                            0,      0,      0,      0,      0, 0, 0, 0xFFFF};
+  const uint8_t src[2] = {0x01, 0x20};
+  gb::LoopRegion r{0, 0, 3, 4, 2, 100, 4, 1};
+  uint16_t out[4] = {0xAAAA, 0xAAAA, 0xAAAA, 0xAAAA};
+  gb::loopExpandRow(src, r, pal, out);
+  TEST_ASSERT_EQUAL_HEX16(0x1111, out[0]);
+  TEST_ASSERT_EQUAL_HEX16(0x2222, out[1]);
+  TEST_ASSERT_EQUAL_HEX16(0x3333, out[2]);
+  TEST_ASSERT_EQUAL_HEX16(0xAAAA, out[3]);  // exactly r.w pixels written
+  const uint8_t last[1] = {0xF0};
+  gb::LoopRegion one{0, 0, 2, 4, 2, 100, 4, 1};
+  gb::loopExpandRow(last, one, pal, out);
+  TEST_ASSERT_EQUAL_HEX16(0xFFFF, out[0]);
+  TEST_ASSERT_EQUAL_HEX16(0x1111, out[1]);
+}
+
+void test_loop_expand_row_8bpp_scale4() {
+  uint16_t pal[256];
+  for (int i = 0; i < 256; ++i) pal[i] = static_cast<uint16_t>(i * 257);
+  const uint8_t src[2] = {3, 200};
+  gb::LoopRegion r{0, 0, 8, 8, 2, 100, 8, 4};
+  uint16_t out[9];
+  for (uint16_t& p : out) p = 0xBEEF;
+  gb::loopExpandRow(src, r, pal, out);
+  for (int i = 0; i < 4; ++i) TEST_ASSERT_EQUAL_HEX16(pal[3], out[i]);
+  for (int i = 4; i < 8; ++i) TEST_ASSERT_EQUAL_HEX16(pal[200], out[i]);
+  TEST_ASSERT_EQUAL_HEX16(0xBEEF, out[8]);
+}
+
+// Hash number i as 16 hex characters.
+void loopHash(int i, char out[17]) { snprintf(out, 17, "%016x", i); }
+
+// Fills the cache with kLoopMaxFiles entries 0..7 of `bytes` each, in that order.
+void fillLoopCache(gb::LoopCache* c, uint32_t bytes) {
+  c->clear();
+  char h[17];
+  for (int i = 0; i < gb::kLoopMaxFiles; ++i) {
+    loopHash(i, h);
+    TEST_ASSERT_TRUE(c->add(h, bytes));
+  }
+}
+
+constexpr uint32_t kRoomyFs = 2000000;
+
+void test_loop_cache_lru_victim() {
+  gb::LoopCache c;
+  fillLoopCache(&c, 1000);
+  TEST_ASSERT_EQUAL_UINT8(gb::kLoopMaxFiles, c.count());
+  char h[17], out[17];
+  loopHash(0, h);
+  c.touch(h);  // 0 is now the most recently used, 1 the least
+  TEST_ASSERT_TRUE(c.victim(1000, kRoomyFs, nullptr, out));
+  loopHash(1, h);
+  TEST_ASSERT_EQUAL_STRING(h, out);
+  c.remove(out);
+  TEST_ASSERT_EQUAL_UINT8(gb::kLoopMaxFiles - 1, c.count());
+  TEST_ASSERT_FALSE(c.victim(1000, kRoomyFs, nullptr, out));  // room for one more
+  // re-adding an existing hash counts as use, not as a new entry
+  loopHash(2, h);
+  TEST_ASSERT_TRUE(c.add(h, 1000));
+  TEST_ASSERT_EQUAL_UINT8(gb::kLoopMaxFiles - 1, c.count());
+  loopHash(9, h);
+  TEST_ASSERT_TRUE(c.add(h, 1000));
+  TEST_ASSERT_TRUE(c.victim(1000, kRoomyFs, nullptr, out));
+  loopHash(3, h);
+  TEST_ASSERT_EQUAL_STRING(h, out);
+}
+
+void test_loop_cache_never_names_keep() {
+  gb::LoopCache c;
+  fillLoopCache(&c, 1000);
+  char keep[17], h[17], out[17];
+  loopHash(0, keep);
+  TEST_ASSERT_TRUE(c.victim(1000, kRoomyFs, keep, out));
+  loopHash(1, h);
+  TEST_ASSERT_EQUAL_STRING(h, out);
+  // only keep left: nothing to delete even though the file system is too full
+  c.clear();
+  TEST_ASSERT_TRUE(c.add(keep, 1000));
+  TEST_ASSERT_FALSE(c.victim(1000, 0, keep, out));
+  TEST_ASSERT_TRUE(c.victim(1000, 0, nullptr, out));
+  TEST_ASSERT_EQUAL_STRING(keep, out);
+}
+
+void test_loop_cache_victim_for_fs_reserve_and_sum() {
+  gb::LoopCache c;
+  char a[17], b[17], out[17];
+  loopHash(0xa, a);
+  loopHash(0xb, b);
+  TEST_ASSERT_FALSE(c.victim(160000, 0, nullptr, out));  // empty: nothing to delete
+  TEST_ASSERT_TRUE(c.add(a, 100000));
+  TEST_ASSERT_TRUE(c.add(b, 100000));
+  // file system: need + reserve must stay free
+  TEST_ASSERT_FALSE(c.victim(160000, 160000 + gb::kLoopFsReserve, nullptr, out));
+  TEST_ASSERT_TRUE(c.victim(160000, 160000 + gb::kLoopFsReserve - 1, nullptr, out));
+  TEST_ASSERT_EQUAL_STRING(a, out);
+  TEST_ASSERT_TRUE(c.victim(160000, 1000, b, out));
+  TEST_ASSERT_EQUAL_STRING(a, out);
+  // sum of the cached files: at most kLoopCacheBytes
+  c.clear();
+  TEST_ASSERT_TRUE(c.add(a, 300000));
+  TEST_ASSERT_TRUE(c.add(b, 140000));
+  TEST_ASSERT_FALSE(c.victim(160000, kRoomyFs, nullptr, out));  // exactly 600000
+  TEST_ASSERT_TRUE(c.victim(160001, kRoomyFs, nullptr, out));
+  TEST_ASSERT_EQUAL_STRING(a, out);
+  c.touch(a);
+  TEST_ASSERT_TRUE(c.victim(160001, kRoomyFs, nullptr, out));
+  TEST_ASSERT_EQUAL_STRING(b, out);
+  // no overflow with absurd values
+  TEST_ASSERT_TRUE(c.victim(0xFFFFFFFFu, 0xFFFFFFFFu, nullptr, out));
+}
+
+void test_loop_cache_has_checks_size() {
+  gb::LoopCache c;
+  char a[17];
+  loopHash(0xa, a);
+  TEST_ASSERT_FALSE(c.has(a, 100));
+  TEST_ASSERT_TRUE(c.add(a, 100));
+  TEST_ASSERT_TRUE(c.has(a, 100));
+  TEST_ASSERT_FALSE(c.has(a, 101));
+  TEST_ASSERT_TRUE(c.add(a, 101));  // same hash, new size: replaced
+  TEST_ASSERT_EQUAL_UINT8(1, c.count());
+  TEST_ASSERT_TRUE(c.has(a, 101));
+  c.remove(a);
+  TEST_ASSERT_FALSE(c.has(a, 101));
+  TEST_ASSERT_EQUAL_UINT8(0, c.count());
+  c.remove(a);  // unknown hash: no effect
+  TEST_ASSERT_FALSE(c.add("0123456789ABCDEF", 1));
+  TEST_ASSERT_FALSE(c.add("0123456789abcde", 1));
+  TEST_ASSERT_FALSE(c.add("0123456789abcdef0", 1));
+  TEST_ASSERT_FALSE(c.add("0123456789abcdeg", 1));
+  TEST_ASSERT_FALSE(c.add(nullptr, 1));
+  TEST_ASSERT_EQUAL_UINT8(0, c.count());
+  fillLoopCache(&c, 1);
+  char h[17];
+  loopHash(99, h);
+  TEST_ASSERT_FALSE(c.add(h, 1));  // full
+  TEST_ASSERT_EQUAL_UINT8(gb::kLoopMaxFiles, c.count());
+}
+
+void test_head_with_x_loop() {
+  // The longest X-Anim, the longest four-region X-Loop and every header the server sends.
+  std::string anim = "1;0b0d12;232a38";
+  const int ys[] = {10, 50, 90, 130};
+  for (int y : ys) anim += ";100," + std::to_string(y) + ",140,32,l,ffffff,200";
+  const std::string loop =
+      "1;0123456789abcdef;45248;0123abcd;"  // 4 * (512 + 48*15*15)
+      "0,0,120,120,48,2000,8,8;120,0,120,120,48,2000,8,8;"
+      "0,120,120,120,48,2000,8,8;120,120,120,120,48,2000,8,8";
+  const std::string head =
+      "HTTP/1.1 200 OK\r\n"
+      "date: Sat, 05 Dec 2026 12:00:00 GMT\r\n"
+      "server: uvicorn\r\n"
+      "etag: \"0123456789abcdef0123456789abcdef\"\r\n"
+      "x-next-in: 3600\r\n"
+      "cache-control: no-store\r\n"
+      "x-local-time: 23:59:59\r\n"
+      "x-anim: " + anim + "\r\n"
+      "x-loop: " + loop + "\r\n"
+      "content-length: 24576\r\n"
+      "content-type: image/jpeg\r\n"
+      "\r\n";
+  TEST_ASSERT_TRUE(head.size() <= gb::kMaxHeadBytes);
+  gb::HttpHead h;
+  TEST_ASSERT_TRUE(gb::parseHttpHead(head.data(), head.size(), &h));
+  TEST_ASSERT_EQUAL_UINT8(4, h.loop.count);
+  TEST_ASSERT_EQUAL_UINT32(45248, h.loop.bytes);
+  TEST_ASSERT_EQUAL_HEX32(0x0123abcd, h.loop.crc);
+  TEST_ASSERT_EQUAL_UINT8(4, h.anim.count);
+  TEST_ASSERT_EQUAL(24576, h.contentLength);
+  TEST_ASSERT_EQUAL(3600, h.nextIn);
+  // the absent header resets a value left over from the previous head
+  TEST_ASSERT_TRUE(parseHead("HTTP/1.1 304 Not Modified\r\n\r\n", &h));
+  TEST_ASSERT_EQUAL_UINT8(0, h.loop.count);
+}
+
+void test_head_bad_x_loop_keeps_head() {
+  gb::HttpHead h;
+  TEST_ASSERT_TRUE(parseHead("HTTP/1.1 200 OK\r\nETag: \"a\"\r\nX-Loop: 2;x\r\n"
+                             "Content-Length: 5\r\n\r\n", &h));
+  TEST_ASSERT_EQUAL_UINT8(0, h.loop.count);
+  TEST_ASSERT_EQUAL(200, h.status);
+  TEST_ASSERT_EQUAL(5, h.contentLength);
+  TEST_ASSERT_EQUAL_STRING("\"a\"", h.etag);
+  // repeated: dropped, also when the first one was invalid
+  const std::string one = std::string("X-Loop: ") + kFourLoops + "\r\n";
+  TEST_ASSERT_TRUE(parseHead(("HTTP/1.1 200 OK\r\n" + one + one + "\r\n").c_str(), &h));
+  TEST_ASSERT_EQUAL_UINT8(0, h.loop.count);
+  TEST_ASSERT_TRUE(parseHead(("HTTP/1.1 200 OK\r\nX-Loop: 9\r\n" + one + "\r\n").c_str(), &h));
+  TEST_ASSERT_EQUAL_UINT8(0, h.loop.count);
+  // name case and blanks around the value follow the other headers
+  TEST_ASSERT_TRUE(parseHead(("HTTP/1.1 200 OK\r\nx-LOOP:  " + std::string(kFourLoops) +
+                              "  \r\n\r\n").c_str(), &h));
+  TEST_ASSERT_EQUAL_UINT8(4, h.loop.count);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_boot_fresh_magic);
@@ -2254,5 +2583,18 @@ int main() {
   RUN_TEST(test_access_missing_header_does_not_count);
   RUN_TEST(test_access_wrong_password_counts_and_locks);
   RUN_TEST(test_access_success_resets_counter);
+  RUN_TEST(test_loop_parse_one_region);
+  RUN_TEST(test_loop_parse_scaled_region);
+  RUN_TEST(test_loop_parse_four_regions);
+  RUN_TEST(test_loop_parse_rejects);
+  RUN_TEST(test_loop_crc_matches_zlib);
+  RUN_TEST(test_loop_expand_row_4bpp_scale1);
+  RUN_TEST(test_loop_expand_row_8bpp_scale4);
+  RUN_TEST(test_loop_cache_lru_victim);
+  RUN_TEST(test_loop_cache_never_names_keep);
+  RUN_TEST(test_loop_cache_victim_for_fs_reserve_and_sum);
+  RUN_TEST(test_loop_cache_has_checks_size);
+  RUN_TEST(test_head_with_x_loop);
+  RUN_TEST(test_head_bad_x_loop_keeps_head);
   return UNITY_END();
 }
