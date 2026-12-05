@@ -1,3 +1,4 @@
+import asyncio
 import io
 import random
 import socket
@@ -8,7 +9,9 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import pytest
 from PIL import Image
 from playwright.async_api import Error as PlaywrightError
+from playwright.async_api import Page
 
+from glancebox import loops as loops_module
 from glancebox.render import (
     MAX_JPEG_BYTES,
     Renderer,
@@ -425,3 +428,130 @@ async def test_render_relaunch_failure_is_render_error():
     with pytest.raises(RenderError, match="cannot restart Chromium"):
         await r.render_html("<p>x</p>")
     assert not r.healthy()
+
+
+ANIM = """<html><body style="margin:0;background:#000">
+<style>@keyframes m{from{transform:translateX(0)}to{transform:translateX(40px)}}
+.b{position:absolute;left:20px;top:30px;width:60px;height:16px;overflow:hidden}
+.b i{position:absolute;left:0;top:0;width:8px;height:16px;background:#f00;animation:m 1s linear infinite}
+</style><div class="b" data-loop="1000" data-fps="4"><i></i></div></body></html>"""
+REGION_BOX = (20, 30, 80, 46)
+
+
+def _is_red(px):
+    r, g, b = px[:3]
+    return r > 180 and g < 70 and b < 70
+
+
+def _is_black(px):
+    return max(px[:3]) < 40
+
+
+def _count_screenshots(monkeypatch):
+    calls = []
+    original = Page.screenshot
+
+    async def counting(self, *args, **kwargs):
+        calls.append(1)
+        return await original(self, *args, **kwargs)
+
+    monkeypatch.setattr(Page, "screenshot", counting)
+    return calls
+
+
+@pytest.mark.browser
+async def test_render_html_loops_captures_region():
+    async with Renderer() as r:
+        jpeg, loops = await r.render_html_loops(ANIM, label="anim")
+    assert Image.open(io.BytesIO(jpeg)).format == "JPEG"
+    assert loops is not None
+    assert loops.header.split(";")[4:] == ["20,30,60,16,4,250,4,1"]
+    (cap,) = loops.captures
+    assert len(cap.frames) == 4
+    first, third = cap.frames[0], cap.frames[2]
+    assert all(_is_red(first.getpixel((x, 8))) for x in range(8))
+    assert _is_black(first.getpixel((12, 8)))
+    assert _is_red(third.getpixel((22, 8)))
+    assert _is_black(third.getpixel((2, 8)))
+
+
+@pytest.mark.browser
+async def test_still_jpeg_shows_frame_zero():
+    async with Renderer() as r:
+        jpeg, loops = await r.render_html_loops(ANIM)
+    still = Image.open(io.BytesIO(jpeg)).convert("RGB").crop(REGION_BOX)
+    frame0 = loops.captures[0].frames[0].convert("RGB")
+    a, b = still.tobytes(), frame0.tobytes()
+    assert sum(abs(x - y) for x, y in zip(a, b, strict=True)) / len(a) < 12
+
+
+@pytest.mark.browser
+async def test_capture_is_reused_when_nothing_changed(monkeypatch):
+    calls = _count_screenshots(monkeypatch)
+    async with Renderer() as r:
+        _, first = await r.render_html_loops(ANIM)
+        calls.clear()
+        _, second = await r.render_html_loops(ANIM)
+    assert len(calls) == 1  # only the base screenshot
+    assert first.hash == second.hash
+
+
+@pytest.mark.browser
+async def test_render_html_without_loops_returns_none():
+    async with Renderer() as r:
+        jpeg, loops = await r.render_html_loops("<p>still</p>")
+    assert Image.open(io.BytesIO(jpeg)).format == "JPEG"
+    assert loops is None
+
+
+@pytest.mark.browser
+async def test_render_html_plain_pauses_animations(monkeypatch):
+    calls = _count_screenshots(monkeypatch)
+    async with Renderer() as r:
+        first = await r.render_html(ANIM)
+        await asyncio.sleep(0.3)
+        second = await r.render_html(ANIM)
+    assert first == second
+    assert len(calls) == 2  # no loop capture
+
+
+@pytest.mark.browser
+async def test_invalid_region_renders_still(caplog):
+    async with Renderer() as r:
+        jpeg, loops = await r.render_html_loops(
+            ANIM.replace('data-loop="1000"', 'data-loop="abc"'), label="mypage")
+    assert Image.open(io.BytesIO(jpeg)).format == "JPEG"
+    assert loops is None
+    assert "mypage" in caplog.text and "ignored" in caplog.text
+
+
+@pytest.mark.browser
+async def test_browser_error_while_capturing_keeps_still(monkeypatch, caplog):
+    original = Page.screenshot
+    calls = []
+
+    async def failing_after_base(self, *args, **kwargs):
+        calls.append(1)
+        if len(calls) > 1:
+            raise PlaywrightError("boom")
+        return await original(self, *args, **kwargs)
+
+    monkeypatch.setattr(Page, "screenshot", failing_after_base)
+    async with Renderer() as r:
+        jpeg, loops = await r.render_html_loops(ANIM, label="mypage")
+    assert Image.open(io.BytesIO(jpeg)).format == "JPEG"
+    assert loops is None
+    assert "mypage" in caplog.text and "boom" in caplog.text
+
+
+@pytest.mark.browser
+async def test_packing_error_keeps_still(monkeypatch, caplog):
+    def broken(captures, label=""):
+        raise ValueError("cannot pack")
+
+    monkeypatch.setattr(loops_module, "build", broken)
+    async with Renderer() as r:
+        jpeg, loops = await r.render_html_loops(ANIM, label="mypage")
+    assert Image.open(io.BytesIO(jpeg)).format == "JPEG"
+    assert loops is None
+    assert "mypage" in caplog.text and "cannot pack" in caplog.text

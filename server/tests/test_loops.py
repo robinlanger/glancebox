@@ -32,10 +32,16 @@ def test_parse_defaults():
     {"loop": "60000", "fps": "12"},          # 720 frames
     {"loop": "80", "fps": "12"},             # 1 frame
     {"w": 3}, {"x": 236, "w": 8}, {"y": -1}, {"scale": "3"},  # 8 % 3 != 0
+    {"loop": "4999", "fps": "0.5"},          # 2 frames at 2500 ms
 ])
 def test_parse_drops_invalid_with_warning(bad, caplog):
     assert loops.parse_regions([raw(**bad)], "clock") == []
     assert "clock" in caplog.text and "ignored" in caplog.text
+
+
+def test_parse_fractional_position_says_whole_numbers(caplog):
+    assert loops.parse_regions([raw(x=10.5)], "clock") == []
+    assert "whole numbers" in caplog.text
 
 
 def test_parse_drops_overlap_and_fifth(caplog):

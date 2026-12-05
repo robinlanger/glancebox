@@ -108,9 +108,11 @@ def _region(item: dict, accepted: list[Region]) -> Region | str:
     ms = round(loop / frames)
     if not MIN_MS <= ms <= MAX_MS:
         return f"{ms} ms per frame, must be {MIN_MS}..{MAX_MS}"
+    if any(_number(item.get(k)) is None for k in ("x", "y", "w", "h")):
+        return "no position"
     x, y, w, h = (_integer(item.get(k)) for k in ("x", "y", "w", "h"))
     if x is None or y is None or w is None or h is None:
-        return "no position"
+        return "x, y, w and h must be whole numbers"
     if w < MIN_SIDE or h < MIN_SIDE:
         return f"{w}x{h} is smaller than {MIN_SIDE}x{MIN_SIDE}"
     if x < 0 or y < 0 or x + w > SCREEN or y + h > SCREEN:
