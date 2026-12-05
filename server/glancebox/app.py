@@ -196,12 +196,13 @@ def create_app(cfg: AppConfig, store: FrameStore, clock: Callable[[], float] = t
     # without explicit types (tests) nothing can be pushed.
     app.state.inbox = inbox = PushInbox()
     push_allow = merge_push_keys(types) if types is not None else {}
-    # channel -> pages whose type reads it; a push renders them again right away.
-    wake_pages: dict[str, list[int]] = {}
+    # channel -> (page, the keys its type reads, its MIN_REFRESH) for each page whose type
+    # reads the channel; a push renders such a page again soon (see push below).
+    wake_pages: dict[str, list[tuple[int, tuple[str, ...], int]]] = {}
     for p in cfg.pages:
         page_type = (types or {}).get(p.type)
-        for channel in page_type.push_keys if page_type is not None else ():
-            wake_pages.setdefault(channel, []).append(p.index)
+        for channel, keys in page_type.push_keys.items() if page_type is not None else ():
+            wake_pages.setdefault(channel, []).append((p.index, keys, page_type.min_refresh))
     live_poll = [None if types is None or types.get(p.type) is None
                  else types[p.type].live_poll for p in cfg.pages]
     any_takeover = any(p.takeover for p in cfg.pages)
@@ -286,13 +287,28 @@ def create_app(cfg: AppConfig, store: FrameStore, clock: Callable[[], float] = t
         if not isinstance(body, dict):
             raise HTTPException(422, "body must be a JSON object")
         now = clock()
-        inbox.put(channel, {k: body[k] for k in allowed if k in body}, now)
+        previous = inbox.get(channel)
+        data = {k: body[k] for k in allowed if k in body}
+        inbox.put(channel, data, now)
+        board_changed = False
         if channel == "agent":
             fields = [body.get(k) for k in ("agent", "session", "state")]
             if all(isinstance(f, str) for f in fields):
-                inbox.agents.update(*fields, now)
-        for index in wake_pages.get(channel, ()):
-            store.wake(index, now)
+                board_changed = inbox.agents.update(*fields, now)
+        # Wake a page only when the push changes what it reads: for channel agent when the
+        # board changed, for a type without keys on the channel always (the push itself is
+        # its data), else when one of its keys differs from the previous push.
+        old = {} if previous is None else previous.data
+        for index, keys, min_refresh in wake_pages.get(channel, ()):
+            if channel == "agent":
+                wake = board_changed
+            elif not keys:
+                wake = True
+            else:
+                wake = previous is None or any(
+                    (k in data, data.get(k)) != (k in old, old.get(k)) for k in keys)
+            if wake:
+                store.wake(index, now, min_refresh)
         return Response(status_code=204)
 
     @app.get("/healthz")

@@ -78,9 +78,11 @@ die den Zustand zuletzt begonnen hat). `known(filter)`: wahr, wenn in den letzte
 
 ### Wecken und Live-Abfrage
 
-- Trifft ein Push auf Kanal K ein, werden alle konfigurierten Seiten, deren Typ K in
-  `PUSH_KEYS` führt, als fällig markiert (höchstens einmal pro 2 s je Seite). Der Worker
-  läuft jede Sekunde und rendert sie. Das gilt für alle Kanäle, also auch für `ai`.
+- Trifft ein Push auf Kanal K ein, werden die konfigurierten Seiten, deren Typ K in
+  `PUSH_KEYS` führt, als fällig markiert (höchstens einmal pro 2 s je Seite, nie früher als
+  `MIN_REFRESH` nach dem letzten Versuch), aber nur, wenn sich einer ihrer Schlüssel gegenüber
+  dem vorigen Push geändert hat. Ohne Schlüssel (`()`) weckt jeder Push; Kanal `agent` weckt,
+  wenn `update` True liefert. Der Worker läuft jede Sekunde und rendert sie.
 - Seitentyp-Attribut `LIVE_POLL` (Sekunden, 2..30, optional): ist die gezeigte Seite von
   einem solchen Typ, ist `X-Next-In` höchstens dieser Wert. `pet` setzt 3.
 - `fetch()` darf `"_next_change": <unix-zeit>` zurückgeben; der Server rendert die Seite dann

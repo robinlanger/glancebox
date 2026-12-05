@@ -130,12 +130,18 @@ class FrameStore:
     def last_error(self, index: int) -> str | None:
         return self._last_error.get(index)
 
-    def wake(self, index: int, now: float) -> None:
-        """New pushed data for the page: render it soon, but at most every WAKE_MIN_S."""
+    def wake(self, index: int, now: float, min_refresh: float = 0) -> None:
+        """New pushed data for the page: render it soon, but at most every WAKE_MIN_S and not
+        sooner than ``min_refresh`` (the page type's MIN_REFRESH) after the last attempt."""
         if index in self._wake_due:
             return  # the pending render will read the newest data anyway
+        at = now
         last = self._woken.get(index)
-        at = now if last is None else max(now, last + WAKE_MIN_S)
+        if last is not None:
+            at = max(at, last + WAKE_MIN_S)
+        attempt = self._last_attempt.get(index)
+        if attempt is not None:
+            at = max(at, attempt + min_refresh)
         self._woken[index] = self._wake_due[index] = at
 
     def due(self, index: int, now: float) -> bool:

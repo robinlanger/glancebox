@@ -48,9 +48,13 @@ changes on the real device and how `takeover` behaves in a mixed playlist.
 
 ### Changed
 
-- A push now renders every page whose type reads that channel again within about a second (at
-  most every 2 seconds per page), instead of waiting for its next `refresh`. This also applies
-  to the `ai` page with provider `claude`.
+- A push now renders a page whose type reads that channel again within about a second, instead
+  of waiting for its next `refresh`, but only when the push changes something the page reads:
+  for the `ai` page with provider `claude`, a push whose `rate_limits` or `usage_report` differ
+  from the previous push; for `pet`, every push of the usage hook (only its arrival counts) and
+  every report on channel `agent` that the server does not ignore (it ignores a repeated `done`
+  within 5 minutes and a `tool` within 3 seconds after `waiting`). At most every 2 seconds per
+  page, and never sooner than the page type's `MIN_REFRESH` after its last render.
 
 ## [0.10.0]
 
