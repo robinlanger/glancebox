@@ -1,0 +1,142 @@
+import hashlib
+import logging
+import random
+import zlib
+
+import pytest
+from PIL import Image
+
+from glancebox import loops
+
+
+def raw(**kw):  # one valid region, override per test
+    return {"x": 10, "y": 20, "w": 8, "h": 4, "loop": "1000", "fps": "4",
+            "bpp": None, "scale": None, "key": "k", **kw}
+
+
+def noise(size, seed):
+    rnd = random.Random(seed)
+    w, h = size
+    return Image.frombytes("RGB", size, bytes(rnd.randrange(256) for _ in range(w * h * 3)))
+
+
+def test_parse_defaults():
+    (r,) = loops.parse_regions([raw(fps=None)])
+    assert (r.x, r.y, r.w, r.h, r.frames, r.ms, r.bpp, r.scale) == (10, 20, 8, 4, 8, 125, 4, 1)
+    assert r.key == "k"
+
+
+@pytest.mark.parametrize("bad", [
+    {"loop": "abc"}, {"loop": None}, {"loop": "79"}, {"loop": "60001"},
+    {"fps": "0.4"}, {"fps": "13"}, {"bpp": "2"}, {"scale": "0"}, {"scale": "9"},
+    {"loop": "60000", "fps": "12"},          # 720 frames
+    {"loop": "80", "fps": "12"},             # 1 frame
+    {"w": 3}, {"x": 236, "w": 8}, {"y": -1}, {"scale": "3"},  # 8 % 3 != 0
+])
+def test_parse_drops_invalid_with_warning(bad, caplog):
+    assert loops.parse_regions([raw(**bad)], "clock") == []
+    assert "clock" in caplog.text and "ignored" in caplog.text
+
+
+def test_parse_drops_overlap_and_fifth(caplog):
+    five = [raw(x=i * 20) for i in range(5)]
+    assert len(loops.parse_regions(five)) == 4
+    assert len(loops.parse_regions([raw(), raw(x=14)])) == 1
+
+
+def test_parse_never_raises_on_garbage(caplog):
+    assert loops.parse_regions([{}, {"x": "a"}, raw(loop="nan"), raw(fps="inf")], "p") == []
+    assert caplog.text.count("ignored") == 4
+
+
+def test_build_layout_4bpp():
+    red, blue = Image.new("RGB", (8, 4), (255, 0, 0)), Image.new("RGB", (8, 4), (0, 0, 255))
+    (r,) = loops.parse_regions([raw(loop="500", fps="4")])   # 2 frames, 250 ms
+    out = loops.build([loops.Capture(r, (red, blue))])
+    assert len(out.blob) == 32 + 2 * 4 * 4
+    v, h, n, crc, reg = out.header.split(";")
+    assert (v, n, reg) == ("1", "64", "10,20,8,4,2,250,4,1")
+    assert h == out.hash == hashlib.sha1(out.blob).hexdigest()[:16]
+    assert crc == f"{zlib.crc32(out.blob):08x}"
+    pal = [int.from_bytes(out.blob[i:i + 2], "little") for i in range(0, 32, 2)]
+    first, second = out.blob[32] >> 4, out.blob[32 + 16] >> 4
+    assert {pal[first], pal[second]} == {0xF800, 0x001F}
+
+
+def test_build_scale_shrinks_and_preview_is_full_size():
+    # 8x8 region, scale 4 -> stored 2x2; preview capture frames are 8x8 again
+    (r,) = loops.parse_regions([raw(w=8, h=8, loop="500", fps="4", scale="4")])
+    frame = Image.new("RGB", (8, 8), (0, 0, 0))
+    frame.paste((255, 255, 255), (4, 0, 8, 8))  # right half white
+    out = loops.build([loops.Capture(r, (frame, frame))])
+    # palette 32 bytes, then 2 frames * 2 rows * 1 byte (2 px at 4 bpp)
+    assert len(out.blob) == 32 + 2 * 2 * 1
+    assert out.header.endswith(";10,20,8,8,2,250,4,4")
+    pal = [int.from_bytes(out.blob[i:i + 2], "little") for i in range(0, 32, 2)]
+    for row in out.blob[32:]:
+        assert (pal[row >> 4], pal[row & 0xF]) == (0x0000, 0xFFFF)
+    (cap,) = out.captures
+    assert cap.region == r
+    assert [f.size for f in cap.frames] == [(8, 8), (8, 8)]
+    assert cap.frames[0].getpixel((1, 5)) == (0, 0, 0)
+    assert cap.frames[0].getpixel((6, 5)) == (255, 255, 255)
+
+
+def test_build_8bpp_row_bytes_and_odd_width_padding():
+    frames = (noise((5, 4), 1), noise((5, 4), 2))
+    (r8,) = loops.parse_regions([raw(w=5, loop="500", fps="4", bpp="8")])
+    out8 = loops.build([loops.Capture(r8, frames)])
+    assert len(out8.blob) == 256 * 2 + 2 * 4 * 5  # one byte per pixel, no padding
+
+    (r4,) = loops.parse_regions([raw(w=5, loop="500", fps="4")])
+    out4 = loops.build([loops.Capture(r4, frames)])
+    rows = out4.blob[32:]
+    assert len(rows) == 2 * 4 * 3  # ceil(5 * 4 / 8) = 3 bytes per row
+    assert all(rows[i] & 0x0F == 0 for i in range(2, len(rows), 3))  # padded low nibble
+
+
+def test_build_two_regions_concatenated_in_order():
+    a, b = loops.parse_regions([raw(loop="500"), raw(x=100, loop="750", bpp="8")])
+    fa = (Image.new("RGB", (8, 4), (255, 0, 0)),) * 2
+    fb = (Image.new("RGB", (8, 4), (0, 255, 0)),) * 3
+    out = loops.build([loops.Capture(a, fa), loops.Capture(b, fb)])
+    assert len(out.blob) == (32 + 2 * 4 * 4) + (512 + 3 * 4 * 8)
+    assert out.header.split(";")[4:] == ["10,20,8,4,2,250,4,1", "100,20,8,4,3,250,8,1"]
+
+
+def test_build_is_deterministic():
+    (r,) = loops.parse_regions([raw(w=16, h=16, loop="750", fps="4")])
+    frames = tuple(noise((16, 16), i) for i in range(3))
+    one = loops.build([loops.Capture(r, frames)])
+    two = loops.build([loops.Capture(r, tuple(f.copy() for f in frames))])
+    assert one.hash == two.hash and one.blob == two.blob and one.header == two.header
+
+
+def test_build_too_large_returns_none_with_warning(caplog):
+    regions = loops.parse_regions(
+        [raw(x=0, y=i * 60, w=240, h=60, loop="4000", fps="12", bpp="8") for i in range(4)], "big")
+    assert len(regions) == 4 and all(r.frames == 48 for r in regions)
+    frame = Image.new("RGB", (240, 60))
+    caps = [loops.Capture(r, (frame,) * 48) for r in regions]
+    with caplog.at_level(logging.WARNING):
+        assert loops.build(caps, "big") is None
+    assert "big" in caplog.text and "too large" in caplog.text
+
+
+def test_build_empty_returns_none():
+    assert loops.build([]) is None
+
+
+def test_build_skips_capture_with_wrong_frame_count(caplog):
+    (r,) = loops.parse_regions([raw(loop="500")])  # expects 2 frames
+    assert loops.build([loops.Capture(r, (Image.new("RGB", (8, 4)),))], "short") is None
+    assert "short" in caplog.text and "ignored" in caplog.text
+
+
+def test_guard_allows_30_new_per_day_then_blocks():
+    g = loops.LoopGuard()
+    assert all(g.allow(1, f"h{i}", 0.0) for i in range(30))
+    assert not g.allow(1, "new", 10.0)
+    assert g.allow(1, "h3", 10.0)            # known digest
+    assert g.allow(2, "new", 10.0)           # other page
+    assert g.allow(1, "new", 86401.0)        # window passed
