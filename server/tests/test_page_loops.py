@@ -46,7 +46,8 @@ async def loops_of(name: str, data_override: dict | None = None) -> Loops | None
 
 
 @pytest.mark.parametrize("name", ["clock", "clock-12h", "weather", "bahn", "kuma-ok",
-                                  "kuma-down", "printer-printing"])
+                                  "kuma-down", "printer-printing", "pet",
+                                  "pet-sleeping"])
 async def test_page_has_loop(name):
     loops = await loops_of(name)
     assert loops is not None

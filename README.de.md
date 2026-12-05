@@ -28,7 +28,7 @@ Der Clip zeigt das echte Display, mit einer Kamera gefilmt. Nachträglich ist nu
 ## Highlights
 
 - **Seiten sind einfach HTML.** Schreib eine Seite als Vorlage oder richte den Server auf irgendeine Webseite. Der Server rendert sie mit Headless-Chromium, derselben Engine wie in Chrome.
-- **Fertige Vorlagen** für Wetter, Uptime Kuma, Home Assistant, den Energiefluss mit laufenden Pfeilen, einen 3D-Drucker (Moonraker, OctoPrint, PrusaLink oder Home Assistant), KI-Nutzung (Claude, OpenAI, xAI, GitHub Copilot), Abfahrten und eine Uhr. Du trägst sie nur in die `config.yaml` ein.
+- **Fertige Vorlagen** für Wetter, Uptime Kuma, Home Assistant, den Energiefluss mit laufenden Pfeilen, einen 3D-Drucker (Moonraker, OctoPrint, PrusaLink oder Home Assistant), KI-Nutzung (Claude, OpenAI, xAI, GitHub Copilot), eine Pixel-Eule, die zeigt, ob Claude arbeitet, Abfahrten und eine Uhr. Du trägst sie nur in die `config.yaml` ein.
 - **Offene Firmware für den ESP8266**: WLAN-Einrichtungsportal, eine kleine Einstellungsseite, Nachtmodus mit eigener Helligkeit (oder Hintergrundbeleuchtung aus).
 - **Sichere Updates über WLAN**: passwortgeschützt, jedes Abbild wird gegen seine MD5 geprüft. Eine falsche Datei wird abgelehnt, und die alte Firmware läuft weiter. Nach einem kaputten Update startet das Gerät im Safe Mode statt in einer Boot-Schleife.
 - **Läuft in Docker** auf einem PC, NAS oder Homeserver. Das Display zeigt nur Bilder an; die ganze Arbeit macht der Server.
@@ -63,6 +63,7 @@ Alle eingebauten Seiten:
 <tr>
 <td width="33%" valign="top"><b><code>printer</code>: Druckt</b><br><img src="docs/img/templates/printer-printing.png" alt="3D-Drucker-Seite während des Drucks" width="240" height="240"><br>Fortschritt, Restzeit, Fertig-Uhrzeit, Schicht, Slicer-Vorschaubild, Düse und Bett, von Moonraker, OctoPrint, PrusaLink oder Home Assistant. An einem echten Drucker nur über Moonraker (Klipper) geprüft.</td>
 <td width="33%" valign="top"><b><code>printer</code>: Fertig</b><br><img src="docs/img/templates/printer-finished.png" alt="3D-Drucker-Seite nach einem fertigen Druck" width="240" height="240"><br>Ende, Dauer und wie lange her; nach <code>finished_for</code> Minuten zeigt die Seite Bereit.</td>
+<td width="33%" valign="top"><b><code>pet</code>: Claude-Eule</b><br><img src="docs/img/templates/pet.png" alt="Pixel-Eule, die auf einem Laptop tippt" width="240" height="240"><br>Eine Pixel-Eule, die tippt, solange Claude Code arbeitet, und schläft, wenn es ruhig ist. Bewegt sich auf Displays, die Animationen abspielen.</td>
 </tr>
 </table>
 

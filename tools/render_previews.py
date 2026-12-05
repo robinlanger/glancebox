@@ -7,7 +7,8 @@ needed. Later template pages add their entries here. For `energy`, `data` holds 
 Assistant states instead; the page's own build() turns them into the template data, and
 paint_arrows() draws one still position of the arrows the device would animate. For `printer`,
 `data` holds the fields of a PrinterStatus; the page's build() turns them into the template data
-at PRINTER_NOW, with sample_thumbnail() as the slicer preview.
+at PRINTER_NOW, with sample_thumbnail() as the slicer preview. For `pet`, the page's own
+fetch() draws the owl for the fixed `state` option; `data` may override its result.
 
 Run it locally (uses the server's virtualenv, which has Chromium):
 
@@ -33,7 +34,7 @@ sys.path.insert(0, str(ROOT / "server"))
 from glancebox import anim as anim_format
 from glancebox.anim import Anim
 from glancebox.frames import ANIM_KEY, _jinja_env
-from glancebox.pages import load_page_types
+from glancebox.pages import PageContext, load_page_types
 from glancebox.render import Renderer
 
 OUT = ROOT / "docs" / "img" / "templates"
@@ -143,6 +144,9 @@ SAMPLES: dict[str, tuple[str, dict, dict]] = {
         "state": "idle", "nozzle": (142.0, 215.0), "bed": (23.0, None),
         "last_job": (_PRINTER_FILE,
                      (PRINTER_NOW - timedelta(days=1)).replace(hour=21, minute=14))}),
+    # pet: data from the page's fetch() with a fixed state, so no push is needed.
+    "pet": ("pet", {"state": "working", "lang": "en"}, {}),
+    "pet-sleeping": ("pet", {"state": "sleeping", "lang": "en"}, {}),
 }
 ENERGY_CLOCK = "14:32"
 
@@ -209,6 +213,13 @@ def _printer_data(options: dict, sample: dict) -> dict:
     return page.build(status, options, options["lang"], PRINTER_NOW)
 
 
+def _pet_data(options: dict, data: dict) -> dict:
+    """Template data from the pet page's own fetch(), updated with `data`."""
+    pet = load_page_types([PAGES])["pet"]
+    ctx = PageContext(PRINTER_NOW, options["lang"], "Europe/Berlin")
+    return {**pet.fetch(options, ctx), **data}
+
+
 def _homeassistant_sizes(data: dict) -> None:
     """Set each item's size class with the page's own size_class, so previews match real output."""
     load_page_types([PAGES])
@@ -228,6 +239,8 @@ def sample_html(name: str) -> tuple[str, Anim | None]:
         data, anim = _energy_data(options, data)
     elif ptype == "printer":
         data = _printer_data(options, data)
+    elif ptype == "pet":
+        data = _pet_data(options, data)
     page_dir = PAGES / ptype
     return _jinja_env([page_dir]).get_template("template.html").render(**data), anim
 
