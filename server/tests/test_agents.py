@@ -3,9 +3,11 @@ import threading
 import pytest
 
 from glancebox.agents import (
+    DONE_REPEAT_S,
     DONE_S,
     KNOWN_S,
     MAX_SESSIONS,
+    TOOL_AFTER_WAITING_S,
     WAITING_S,
     WORKING_S,
     AgentBoard,
@@ -92,11 +94,12 @@ def test_priority_waiting_working_done():
     assert b.state("claude", T + 1) == ("done", "claude")
 
 
-def test_tie_goes_to_the_newest_session():
+def test_tie_goes_to_the_session_that_entered_the_state_last():
     b = board(("claude", "a", "working", T), ("codex", "b", "working", T + 1))
     assert b.state("any", T + 1) == ("working", "codex")
-    b.update("claude", "a", "working", T + 2)
-    assert b.state("any", T + 2) == ("working", "claude")
+    b.update("claude", "a", "working", T + 2)  # a repeated message keeps the older start
+    assert b.state("any", T + 2) == ("working", "codex")
+    assert b.since("any", T + 2) == T + 1
 
 
 def test_filters():
@@ -208,7 +211,8 @@ def test_since_starts_anew_after_the_state_ran_out():
 
 def test_done_after_done_that_ran_out_changes_nothing():
     # Claude Code sends done at Stop and again about 60 s later (idle_prompt).
-    b = board(("claude", "s", "done", T), ("claude", "s", "done", T + DONE_S + 2))
+    b = board(("claude", "s", "done", T))
+    assert b.update("claude", "s", "done", T + DONE_S + 2) is False
     assert b.state("claude", T + DONE_S + 2) == ("sleeping", None)
     assert b.since("claude", T + DONE_S + 2) is None
     assert b.next_change("claude", T + DONE_S + 2) is None
@@ -216,16 +220,28 @@ def test_done_after_done_that_ran_out_changes_nothing():
 
 
 def test_done_after_done_still_running_neither_extends_nor_restarts():
-    b = board(("claude", "s", "done", T), ("claude", "s", "done", T + 30))
+    b = board(("claude", "s", "done", T))
+    assert b.update("claude", "s", "done", T + 30) is False
     assert b.state("claude", T + 30) == ("done", "claude")
     assert b.since("claude", T + 30) == T
     assert b.next_change("claude", T + 30) == T + DONE_S
     assert b.state("claude", T + DONE_S) == ("sleeping", None)
 
 
-def test_done_after_done_ran_out_long_ago_is_still_ignored():
-    b = board(("claude", "s", "done", T), ("claude", "s", "done", T + 3600))
-    assert b.state("claude", T + 3600) == ("sleeping", None)
+def test_done_after_done_within_5_minutes_is_ignored():
+    assert DONE_REPEAT_S == 300
+    b = board(("claude", "s", "done", T))
+    assert b.update("claude", "s", "done", T + DONE_REPEAT_S - 1) is False
+    assert b.state("claude", T + DONE_REPEAT_S - 1) == ("sleeping", None)
+
+
+@pytest.mark.parametrize("later", [DONE_REPEAT_S, 3600])
+def test_done_long_after_done_starts_a_new_done(later):
+    # A new turn whose working messages were lost: its done must still show.
+    b = board(("claude", "s", "done", T), ("claude", "s", "done", T + later))
+    assert b.state("claude", T + later) == ("done", "claude")
+    assert b.since("claude", T + later) == T + later
+    assert b.next_change("claude", T + later) == T + later + DONE_S
 
 
 @pytest.mark.parametrize("before", ["working", "waiting"])
@@ -256,6 +272,14 @@ def test_sessions_are_forgotten_after_known_s():
     assert b.state("claude", T + KNOWN_S) == ("done", "claude")
 
 
+def test_since_and_agent_follow_the_latest_start_among_waiting_sessions():
+    # An old session keeps repeating "waiting"; a new one starts waiting later.
+    b = board(("claude", "old", "waiting", T), ("codex", "new", "waiting", T + 100),
+              ("claude", "old", "waiting", T + 200))
+    assert b.state("any", T + 200) == ("waiting", "codex")
+    assert b.since("any", T + 200) == T + 100
+
+
 def test_since_follows_the_deciding_session():
     b = board(("claude", "a", "working", T), ("codex", "b", "waiting", T + 50))
     assert b.since("any", T + 60) == T + 50
@@ -263,3 +287,68 @@ def test_since_follows_the_deciding_session():
     b.update("claude", "c", "waiting", T + 70)  # newest waiting session decides
     assert b.state("any", T + 80) == ("waiting", "claude")
     assert b.since("any", T + 80) == T + 70
+
+
+def test_tool_counts_as_working():
+    b = board(("claude", "s", "tool", T))
+    assert b.state("claude", T) == ("working", "claude")
+    assert b.since("claude", T) == T
+    assert b.next_change("claude", T) == T + WORKING_S
+
+
+def test_tool_and_working_are_the_same_state():
+    b = board(("claude", "s", "working", T), ("claude", "s", "tool", T + 10))
+    assert b.since("claude", T + 10) == T
+    assert b.next_change("claude", T + 10) == T + 10 + WORKING_S
+
+
+def test_tool_right_after_waiting_is_ignored():
+    # Parallel tools: one finishes (PostToolUse) while another one's dialog is open.
+    assert TOOL_AFTER_WAITING_S == 3
+    b = board(("claude", "s", "waiting", T))
+    assert b.update("claude", "s", "tool", T + TOOL_AFTER_WAITING_S - 0.1) is False
+    assert b.state("claude", T + 2.9) == ("waiting", "claude")
+    assert b.since("claude", T + 2.9) == T
+    assert b.next_change("claude", T + 2.9) == T + WAITING_S
+
+
+def test_tool_3_s_after_waiting_ends_it():
+    b = board(("claude", "s", "waiting", T), ("claude", "s", "tool", T + TOOL_AFTER_WAITING_S))
+    assert b.state("claude", T + 3) == ("working", "claude")
+    assert b.since("claude", T + 3) == T + 3
+
+
+def test_tool_counts_from_the_start_of_waiting_not_its_repeats():
+    b = board(("claude", "s", "waiting", T), ("claude", "s", "waiting", T + 5))
+    assert b.update("claude", "s", "tool", T + 6)
+    assert b.state("claude", T + 6) == ("working", "claude")
+
+
+def test_working_right_after_waiting_ends_it():
+    b = board(("claude", "s", "waiting", T), ("claude", "s", "working", T + 1))
+    assert b.state("claude", T + 1) == ("working", "claude")
+
+
+def test_tool_after_waiting_that_ran_out_counts():
+    b = board(("claude", "s", "waiting", T - WAITING_S), ("claude", "s", "tool", T))
+    assert b.state("claude", T) == ("working", "claude")
+
+
+def test_tool_right_after_waiting_of_another_session_counts():
+    b = board(("claude", "a", "waiting", T), ("claude", "b", "tool", T + 1))
+    assert b.state("claude", T + 1) == ("waiting", "claude")
+    b.update("claude", "a", "end", T + 2)
+    assert b.state("claude", T + 2) == ("working", "claude")
+
+
+def test_ignored_messages_still_count_as_known():
+    b = board(("claude", "s", "done", T))
+    assert b.update("claude", "s", "done", T + 10) is False
+    assert b.known("claude", T + 10 + KNOWN_S - 1)
+
+
+def test_update_says_whether_the_board_changed():
+    b = AgentBoard()
+    assert b.update("claude", "s", "working", T) is True
+    assert b.update("claude", "s", "working", T + 1) is True  # extends the window
+    assert b.update("claude", "s", "end", T + 2) is True

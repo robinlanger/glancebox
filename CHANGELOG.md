@@ -24,10 +24,11 @@ changes on the real device and how `takeover` behaves in a mixed playlist.
 - `tools/statusline/glancebox-agent.sh` and `glancebox-agent.ps1`: a hook for Claude Code
   (`~/.claude/settings.json`) and Codex (`~/.codex/hooks.json`), called as
   `glancebox-agent.sh claude` or `glancebox-agent.sh codex`. It maps the hook events to
-  `working`, `waiting`, `done` and `end` and posts them to the new push channel `agent`. It sends
-  only the agent name, the session ID and the state: no prompt, path or tool name leaves the
-  computer. It uses the same `push.env` as the usage hook, prints nothing, always returns at
-  once and sends the same state of a session at most every 15 seconds. Setup with ready JSON
+  `working`, `tool` (a finished tool step), `waiting`, `done` and `end` and posts them to the new
+  push channel `agent`. It sends only the agent name, the session ID and the state: no prompt,
+  path or tool name leaves the computer. It uses the same `push.env` as the usage hook, prints
+  nothing and always returns at once. `tool` is sent at most every 15 seconds per session, every
+  other state always. Setup with ready JSON
   blocks: [pet: Setup](docs/en/templates/pet.md#setup).
 - `pet`: new states `waiting` ("needs you": the owl waves, a red `!` blinks) and `done` (happy
   eyes and a green check mark, for one minute). New option `agent` (`any`, `claude`, `codex`);

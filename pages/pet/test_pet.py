@@ -138,8 +138,8 @@ def test_done_asks_for_attention_for_twenty_seconds(pet):
 
 def test_second_done_a_minute_later_does_not_ask_for_attention_again(pet):
     # Claude Code: done at Stop, done again at idle_prompt about 60 s later.
-    b = _board(("claude", "s", "working", -30), ("claude", "s", "done", 0),
-               ("claude", "s", "done", 62))
+    b = _board(("claude", "s", "working", -30), ("claude", "s", "done", 0))
+    assert b.update("claude", "s", "done", T + 62) is False  # ignored by the board
     data = pet.fetch({}, _ctx(None, board=b, now=T + 62))
     assert (data["state"], data["_attention"]) == ("sleeping", False)
     assert "_next_change" not in data

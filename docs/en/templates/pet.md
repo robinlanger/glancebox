@@ -188,7 +188,7 @@ The usage hook's own short Claude Code sessions run your hooks too. The agent ho
 
 Codex has no question tool and no notifications here, so "needs you" comes only from a permission request. When you stop Codex, it reports `Interrupt`, and the owl shows done.
 
-**What was tested:** this project has checked the Codex hook only with simulated hook data, not with a real Codex yet. If you try it, tell us in an issue whether it works.
+**What was tested:** this project has checked the Codex hook only with simulated hook data, not with a real Codex yet. If your Codex version rejects an event name in this block, remove `Interrupt` or `SessionEnd` from it. The owl then relies on `Stop` and the time limits: done after each answer, asleep after 10 minutes without a report. If you try it, tell us in an issue whether it works.
 
 ### Windows
 
@@ -208,6 +208,7 @@ The PowerShell script has not been run on Windows yet. If you try it, tell us in
 
 - After you grant a permission, the owl keeps showing "needs you" until the tool has finished. There is no event for "permission granted".
 - If you stop Claude Code with Esc, no event comes. The owl keeps working until Claude Code reports that it is idle, or until 10 minutes have passed. Codex reports `Interrupt`.
+- When several tools run at once, one of them finishing can end "needs you" while another one's dialog is still open.
 - A single tool step that runs longer than 10 minutes without any report, such as a long build, lets the owl fall asleep early.
 - If `pet` is not on the display and `takeover` is off, you see a change only when the page's turn comes again.
 - Asking every 3 seconds can delay a running animation by one frame.

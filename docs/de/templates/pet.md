@@ -188,7 +188,7 @@ Die kurzen eigenen Claude-Code-Sitzungen des Nutzungs-Hooks führen deine Hooks 
 
 Codex hat hier kein Frage-Werkzeug und keine Benachrichtigungen, deshalb kommt „braucht dich“ nur von einer Freigabe-Anfrage. Wenn du Codex abbrichst, meldet es `Interrupt`, und die Eule zeigt „fertig“.
 
-**Was getestet wurde:** Dieses Projekt hat den Codex-Hook nur mit nachgestellten Hook-Daten geprüft, noch nicht mit einem echten Codex. Wenn du es ausprobierst, sag uns in einem Issue, ob es funktioniert.
+**Was getestet wurde:** Dieses Projekt hat den Codex-Hook nur mit nachgestellten Hook-Daten geprüft, noch nicht mit einem echten Codex. Lehnt deine Codex-Version einen Ereignisnamen in diesem Block ab, nimm `Interrupt` oder `SessionEnd` heraus. Die Eule verlässt sich dann auf `Stop` und die Fristen: „fertig“ nach jeder Antwort, „schläft“ nach 10 Minuten ohne Meldung. Wenn du es ausprobierst, sag uns in einem Issue, ob es funktioniert.
 
 ### Windows
 
@@ -208,6 +208,7 @@ Das PowerShell-Skript ist unter Windows noch nicht gelaufen. Wenn du es ausprobi
 
 - Nachdem du eine Freigabe erteilt hast, zeigt die Eule weiter „braucht dich“, bis das Werkzeug fertig ist. Für „Freigabe erteilt“ gibt es kein Ereignis.
 - Brichst du Claude Code mit Esc ab, kommt kein Ereignis. Die Eule arbeitet weiter, bis Claude Code meldet, dass es untätig ist, oder bis 10 Minuten um sind. Codex meldet `Interrupt`.
+- Laufen mehrere Werkzeuge gleichzeitig, kann das Ende des einen „braucht dich“ beenden, während der Dialog eines anderen noch offen ist.
 - Ein einzelner Werkzeugschritt, der länger als 10 Minuten ohne Meldung läuft, etwa ein langer Build, lässt die Eule zu früh einschlafen.
 - Steht `pet` nicht auf dem Display und ist `takeover` aus, siehst du einen Wechsel erst, wenn die Seite wieder dran ist.
 - Das Nachfragen alle 3 Sekunden kann eine laufende Animation um ein Bild verzögern.

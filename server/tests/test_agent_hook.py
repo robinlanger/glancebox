@@ -16,6 +16,17 @@ SESSION = "0b7c4e2a-1f3d-4c5e-9a8b-112233445566"
 
 pytestmark = pytest.mark.skipif(not (shutil.which("sh") and shutil.which("curl")),
                                 reason="needs sh and curl")
+SHELL = "sh"  # the shell that runs the script in the current test, set by the fixture below
+
+
+@pytest.fixture(autouse=True, params=["sh", "dash"])
+def shell(request, monkeypatch):
+    """Every test runs the script under sh and, when installed, under dash (Debian's sh)."""
+    path = shutil.which(request.param)
+    if path is None:
+        pytest.skip(f"{request.param} is not installed")
+    monkeypatch.setitem(globals(), "SHELL", path)
+    return path
 
 
 def fake_curl(tmp_path: Path, body: str = "") -> Path:
@@ -56,7 +67,7 @@ def wait_until(condition, seconds: float = 3.0) -> None:
 
 def run(tmp_path: Path, xdg: Path, agent: str | None, stdin: str,
         **extra: str) -> subprocess.CompletedProcess:
-    args = [str(SCRIPT)] + ([agent] if agent else [])
+    args = [SHELL, str(SCRIPT)] + ([agent] if agent else [])
     env = {"PATH": f"{tmp_path / 'bin'}:{SYSTEM_PATH}", "HOME": str(tmp_path),
            "XDG_CONFIG_HOME": str(xdg), **extra}
     start = time.monotonic()
@@ -96,7 +107,7 @@ def xdg(tmp_path):
 BOTH = [
     ("UserPromptSubmit", {"prompt": "hello"}, "working"),
     ("PostToolUse", {"tool_name": "Bash", "tool_input": {"command": "ls"},
-                     "tool_response": {"stdout": "x"}}, "working"),
+                     "tool_response": {"stdout": "x"}}, "tool"),
     ("PermissionRequest", {"tool_name": "Bash", "tool_input": {"command": "rm x"}}, "waiting"),
     ("Stop", {"stop_hook_active": False}, "done"),
     ("StopFailure", {"error": "rate_limit"}, "done"),
@@ -203,7 +214,7 @@ def test_nested_fields_do_not_count(tmp_path, xdg):
                         "tool_input": {"session_id": "evil", "a": {"b": [1, {"c": "}"}]}},
                         "session_id": SESSION})
     assert sent(tmp_path, xdg, "claude", stdin) == [
-        {"agent": "claude", "session": SESSION, "state": "working"}]
+        {"agent": "claude", "session": SESSION, "state": "tool"}]
 
 
 def test_escaped_quotes_beside_braces(tmp_path, xdg):
@@ -276,49 +287,64 @@ def test_large_input_is_fast(tmp_path, xdg):
     stdin = event("PostToolUse", tool_name="Read", tool_input={"a": {"b": {"c": [1]}}},
                   tool_response=response)
     assert sent(tmp_path, xdg, "claude", stdin) == [
-        {"agent": "claude", "session": SESSION, "state": "working"}]
+        {"agent": "claude", "session": SESSION, "state": "tool"}]
 
 
 def stamp(xdg: Path, agent: str) -> Path:
     return xdg / "glancebox" / f"agent-{agent}.stamp"
 
 
-def test_same_state_twice_sends_once(tmp_path, xdg):
+def test_tool_twice_sends_once(tmp_path, xdg):
     assert len(sent(tmp_path, xdg, "claude", event("PostToolUse", tool_name="Bash"))) == 1
-    assert sent(tmp_path, xdg, "claude", event("UserPromptSubmit", prompt="x"),
+    assert sent(tmp_path, xdg, "claude", event("PostToolUse", tool_name="Read"),
                 expect=0) == []
     text = stamp(xdg, "claude").read_text().split()
-    assert text[:2] == [SESSION, "working"] and abs(int(text[2]) - time.time()) < 5
+    assert text[:2] == [SESSION, "tool"] and abs(int(text[2]) - time.time()) < 5
+
+
+@pytest.mark.parametrize("name", ["UserPromptSubmit", "PermissionRequest", "Stop",
+                                  "SessionEnd"])
+def test_other_states_are_never_throttled(tmp_path, xdg, name):
+    assert len(sent(tmp_path, xdg, "claude", event(name))) == 1
+    assert len(sent(tmp_path, xdg, "claude", event(name))) == 1
+
+
+def test_tool_after_another_state_sends_at_once(tmp_path, xdg):
+    states = [b["state"] for name in ("PostToolUse", "PermissionRequest", "PostToolUse",
+                                      "UserPromptSubmit", "PostToolUse")
+              for b in sent(tmp_path, xdg, "claude", event(name))]
+    assert states == ["tool", "waiting", "tool", "working", "tool"]
 
 
 def test_change_of_state_sends_at_once(tmp_path, xdg):
     states = [b["state"] for name in ("UserPromptSubmit", "PermissionRequest", "PostToolUse",
                                       "Stop", "SessionEnd")
               for b in sent(tmp_path, xdg, "claude", event(name))]
-    assert states == ["working", "waiting", "working", "done", "end"]
+    assert states == ["working", "waiting", "tool", "done", "end"]
 
 
 def test_other_session_sends_at_once(tmp_path, xdg):
-    assert len(sent(tmp_path, xdg, "claude", event("Stop"))) == 1
-    [body] = sent(tmp_path, xdg, "claude", event("Stop", session="other"))
+    assert len(sent(tmp_path, xdg, "claude", event("PostToolUse"))) == 1
+    [body] = sent(tmp_path, xdg, "claude", event("PostToolUse", session="other"))
     assert body["session"] == "other"
 
 
 def test_agents_throttle_apart(tmp_path, xdg):
-    assert len(sent(tmp_path, xdg, "claude", event("Stop"))) == 1
-    assert len(sent(tmp_path, xdg, "codex", event("Stop"))) == 1
-
-
-def test_same_state_again_after_15_s(tmp_path, xdg):
-    stamp(xdg, "claude").write_text(f"{SESSION} working {int(time.time()) - 16}\n")
     assert len(sent(tmp_path, xdg, "claude", event("PostToolUse"))) == 1
-    stamp(xdg, "claude").write_text(f"{SESSION} working {int(time.time()) - 10}\n")
+    assert len(sent(tmp_path, xdg, "codex", event("PostToolUse"))) == 1
+
+
+def test_tool_again_after_15_s(tmp_path, xdg):
+    stamp(xdg, "claude").write_text(f"{SESSION} tool {int(time.time()) - 16}\n")
+    assert len(sent(tmp_path, xdg, "claude", event("PostToolUse"))) == 1
+    stamp(xdg, "claude").write_text(f"{SESSION} tool {int(time.time()) - 10}\n")
     assert sent(tmp_path, xdg, "claude", event("PostToolUse"), expect=0) == []
 
 
-@pytest.mark.parametrize("text", ["", "garbage", f"{SESSION} working abc",
-                                  f"{SESSION} working {int(time.time()) + 3600}",
-                                  f"{SESSION} working 0123"])
-def test_bad_or_future_stamp_sends(tmp_path, xdg, text):
+@pytest.mark.parametrize("text", ["", "garbage", f"{SESSION} tool abc",
+                                  f"{SESSION} tool {int(time.time()) + 3600}",
+                                  f"{SESSION} tool 0123",
+                                  f"{SESSION} working {int(time.time())}"])
+def test_bad_future_or_other_stamp_sends(tmp_path, xdg, text):
     stamp(xdg, "claude").write_text(text)
     assert len(sent(tmp_path, xdg, "claude", event("PostToolUse"))) == 1

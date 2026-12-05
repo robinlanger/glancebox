@@ -54,8 +54,8 @@ fragt erst nach `X-Next-In` (bis 30 s) wieder.
 {"agent": "claude", "session": "<id>", "state": "working"}
 ```
 
-`agent`: `claude` oder `codex`. `state`: `working`, `waiting`, `done`, `end`. `session`: bis
-64 Zeichen. Alles andere wird verworfen (204, aber ohne Wirkung).
+`agent`: `claude` oder `codex`. `state`: `working`, `tool`, `waiting`, `done`, `end`.
+`session`: bis 64 Zeichen. Alles andere wird verworfen (204, aber ohne Wirkung).
 
 ### Zustandstafel auf dem Server (`agents.py`)
 
@@ -65,13 +65,14 @@ fällt raus). Regeln beim Auswerten zur Zeit `now`:
 | Zustand | gilt | danach |
 | --- | --- | --- |
 | `working` | 10 min seit der letzten Meldung der Sitzung | Sitzung zählt nicht mehr |
+| `tool` | wie `working`; ohne Wirkung, wenn die Sitzung seit weniger als 3 s `waiting` ist | wie `working` |
 | `waiting` | 30 min | Sitzung zählt nicht mehr |
-| `done` | 60 s als „fertig“ | Sitzung zählt nicht mehr |
+| `done` | 60 s als „fertig“; ein weiteres `done` binnen 5 min ändert nichts | Sitzung zählt nicht mehr |
 | `end` | sofort | Sitzung gelöscht |
 
 Gesamtzustand für einen Filter (`claude`, `codex`, `any`): `waiting` vor `working` vor `done`
-vor `sleeping`. Dazu der Agent der Sitzung, die den Zustand bestimmt (bei Gleichstand die
-jüngste). `known(filter)`: wahr, wenn in den letzten 12 h irgendeine Meldung dieses Agenten kam.
+vor `sleeping`. Dazu der Agent der Sitzung, die den Zustand bestimmt (bei Gleichstand die,
+die den Zustand zuletzt begonnen hat). `known(filter)`: wahr, wenn in den letzten 12 h irgendeine Meldung dieses Agenten kam.
 `next_change(filter, now)`: Zeitpunkt, an dem sich der Gesamtzustand ohne neue Meldung ändert
 (oder None).
 
@@ -123,7 +124,7 @@ nur `hook_event_name`, `session_id`, bei `Notification` `notification_type` und 
 | Ereignis | Zustand |
 | --- | --- |
 | `UserPromptSubmit` | `working` |
-| `PostToolUse` | `working` |
+| `PostToolUse` | `tool` |
 | `PermissionRequest` | `waiting` |
 | `PreToolUse` mit `tool_name` `AskUserQuestion` (Claude) | `waiting` |
 | `Notification` `permission_prompt`, `elicitation_dialog`, `agent_needs_input` (Claude) | `waiting` |
@@ -132,9 +133,9 @@ nur `hook_event_name`, `session_id`, bei `Notification` `notification_type` und 
 | `SessionEnd` | `end` |
 | alles andere | keine Meldung |
 
-Drossel: gleicher Zustand für dieselbe Sitzung wird höchstens alle 15 s gesendet
-(Stempeldatei `agent-<agent>.stamp` neben `push.env`, Inhalt: Sitzung, Zustand, Zeit). Ein
-Zustandswechsel wird immer sofort gesendet.
+Drossel: nur `tool` für dieselbe Sitzung wird höchstens alle 15 s gesendet (Stempeldatei
+`agent-<agent>.stamp` neben `push.env`, Inhalt: Sitzung, Zustand, Zeit); alle anderen Zustände
+werden immer sofort gesendet.
 
 Einrichtung Claude Code (`~/.claude/settings.json`): Hooks für `UserPromptSubmit`,
 `PostToolUse`, `PermissionRequest`, `PreToolUse` (Matcher `AskUserQuestion`), `Notification`,

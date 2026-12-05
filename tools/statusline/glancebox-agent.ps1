@@ -9,7 +9,8 @@
 # the output of a Stop hook as JSON) and always exits 0 at once; the request runs in a hidden
 # background process with a 3-second limit.
 #
-#   UserPromptSubmit, PostToolUse                                  -> working
+#   UserPromptSubmit                                               -> working
+#   PostToolUse                                                    -> tool
 #   PermissionRequest                                              -> waiting
 #   PreToolUse of AskUserQuestion (claude)                         -> waiting
 #   Notification permission_prompt, elicitation_dialog,
@@ -19,8 +20,10 @@
 #   SessionEnd                                                     -> end
 #   anything else                                                  -> nothing sent
 #
-# The same state of the same session is sent at most every 15 seconds (stamp file
-# agent-<agent>.stamp beside push.env: session, state, time); a change is sent at once.
+# "tool" (the server reads it as working, but not right after waiting) is the heartbeat while
+# the agent works: for the same session it is sent at most every 15 seconds (stamp file
+# agent-<agent>.stamp beside push.env: session, state, time of the last report). Every other
+# state is always sent.
 #
 # Settings: %APPDATA%\glancebox\push.env with the lines
 #   GLANCEBOX_URL=http://192.168.1.10:8080
@@ -95,7 +98,8 @@ function Get-Field($name) {
 
 $state = ''
 switch -CaseSensitive (Get-Field 'hook_event_name') {
-    { $_ -cin 'UserPromptSubmit', 'PostToolUse' } { $state = 'working' }
+    'UserPromptSubmit' { $state = 'working' }
+    'PostToolUse' { $state = 'tool' }
     'PermissionRequest' { $state = 'waiting' }
     { $_ -cin 'Stop', 'StopFailure', 'Interrupt' } { $state = 'done' }
     'SessionEnd' { $state = 'end' }
@@ -123,16 +127,17 @@ if (-not $session) { exit 0 }
 try {
     $stamp = Join-Path $dir "agent-$agent.stamp"
     $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-    if (Test-Path -LiteralPath $stamp) {
+    if ($state -ceq 'tool' -and (Test-Path -LiteralPath $stamp)) {
         $last = "$(Get-Content -LiteralPath $stamp -TotalCount 1)"
         $lastSession, $lastState, $lastTime = $last -split ' '
         # Only plain epoch seconds count, as in the .sh script.
-        if ($lastSession -ceq $session -and $lastState -ceq $state -and
+        if ($lastSession -ceq $session -and $lastState -ceq 'tool' -and
             "$lastTime" -match '^[1-9][0-9]{0,11}$') {
             $age = $now - [long]$lastTime
             if ($age -ge 0 -and $age -lt 15) { exit 0 }
         }
     }
+    # Any other state resets the heartbeat, so the first tool after it is sent at once.
     [IO.File]::WriteAllText($stamp, "$session $state $now`n")
 } catch {}
 

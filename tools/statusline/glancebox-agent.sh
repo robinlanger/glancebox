@@ -10,7 +10,8 @@
 # computer. It never prints anything (Codex reads the output of a Stop hook as JSON) and
 # always exits 0 at once; the request runs in the background with a 3-second limit.
 #
-#   UserPromptSubmit, PostToolUse                                  -> working
+#   UserPromptSubmit                                               -> working
+#   PostToolUse                                                    -> tool
 #   PermissionRequest                                              -> waiting
 #   PreToolUse of AskUserQuestion (claude)                         -> waiting
 #   Notification permission_prompt, elicitation_dialog,
@@ -20,8 +21,10 @@
 #   SessionEnd                                                     -> end
 #   anything else                                                  -> nothing sent
 #
-# The same state of the same session is sent at most every 15 seconds (stamp file
-# agent-<agent>.stamp beside push.env: session, state, time); a change is sent at once.
+# "tool" (the server reads it as working, but not right after waiting) is the heartbeat while
+# the agent works: for the same session it is sent at most every 15 seconds (stamp file
+# agent-<agent>.stamp beside push.env: session, state, time of the last report). Every other
+# state is always sent.
 #
 # Settings: ${XDG_CONFIG_HOME:-$HOME/.config}/glancebox/push.env (chmod 600) with the lines
 #   GLANCEBOX_URL=http://192.168.1.10:8080
@@ -87,7 +90,8 @@ field() {
 
 state=
 case "$(field hook_event_name)" in
-  UserPromptSubmit | PostToolUse) state=working ;;
+  UserPromptSubmit) state=working ;;
+  PostToolUse) state=tool ;;
   PermissionRequest) state=waiting ;;
   Stop | StopFailure | Interrupt) state=done ;;
   SessionEnd) state=end ;;
@@ -108,12 +112,13 @@ session=$(field session_id | tr -cd 'A-Za-z0-9_-' | cut -c 1-64)
 
 stamp="${env_file%/*}/agent-$agent.stamp"
 now=$(date +%s)
-if [ -r "$stamp" ] && read -r last_session last_state last_time < "$stamp"; then
+if [ "$state" = tool ] && [ -r "$stamp" ] &&
+  read -r last_session last_state last_time < "$stamp"; then
   # Only plain epoch seconds count (no leading zero: sh arithmetic would read it as octal).
   case "$last_time" in
     '' | 0* | *[!0-9]*) ;;
     *)
-      if [ "$last_session" = "$session" ] && [ "$last_state" = "$state" ] &&
+      if [ "$last_session" = "$session" ] && [ "$last_state" = tool ] &&
         [ ${#last_time} -le 12 ]; then
         age=$((now - last_time))
         [ "$age" -ge 0 ] && [ "$age" -lt 15 ] && exit 0
@@ -121,6 +126,7 @@ if [ -r "$stamp" ] && read -r last_session last_state last_time < "$stamp"; then
       ;;
   esac
 fi
+# Any other state resets the heartbeat, so the first tool after it is sent at once.
 { printf '%s %s %s\n' "$session" "$state" "$now" > "$stamp"; } 2>/dev/null
 
 body=$(printf '{"agent":"%s","session":"%s","state":"%s"}' "$agent" "$session" "$state")
