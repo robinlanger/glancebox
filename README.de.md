@@ -35,6 +35,13 @@ Der Clip zeigt das echte Display, mit einer Kamera gefilmt. Nachträglich ist nu
 - **Läuft in Docker** auf einem PC, NAS oder Homeserver. Das Display zeigt nur Bilder an; die ganze Arbeit macht der Server.
 - **MIT-Lizenz**, keine Cloud, kein Konto. Das Display spricht nur mit deinem eigenen Server.
 
+<p>
+<img src="docs/img/loops/weather.gif" alt="Wetterseite mit bewegtem Symbol" width="150" height="150">
+<img src="docs/img/loops/bahn.gif" alt="Abfahrtsseite mit einem kleinen Zug unter der Titelleiste" width="150" height="150">
+<img src="docs/img/loops/kuma-ok.gif" alt="Uptime-Kuma-Seite mit pulsierendem Ring" width="150" height="150">
+<img src="docs/img/loops/pet.gif" alt="Pixel-Eule tippt auf einem Laptop" width="150" height="150">
+</p>
+
 Am echten SmallTV Ultra getestet: erstes Flashen über das Menü „Firmware update“ der Original-Firmware, OTA-Updates mit MD5-Prüfung, Safe Mode nach einem kaputten Update, Nachtmodus sowie die Seiten für Abfahrten, Uhr, Wetter, Uptime Kuma, Claude-Limits und den Energiefluss.
 
 ## Galerie
@@ -64,7 +71,7 @@ Alle eingebauten Seiten:
 <tr>
 <td width="33%" valign="top"><b><code>printer</code>: Druckt</b><br><img src="docs/img/templates/printer-printing.png" alt="3D-Drucker-Seite während des Drucks" width="240" height="240"><br>Fortschritt, Restzeit, Fertig-Uhrzeit, Schicht, Slicer-Vorschaubild, Düse und Bett, von Moonraker, OctoPrint, PrusaLink oder Home Assistant. An einem echten Drucker nur über Moonraker (Klipper) geprüft.</td>
 <td width="33%" valign="top"><b><code>printer</code>: Fertig</b><br><img src="docs/img/templates/printer-finished.png" alt="3D-Drucker-Seite nach einem fertigen Druck" width="240" height="240"><br>Ende, Dauer und wie lange her; nach <code>finished_for</code> Minuten zeigt die Seite Bereit.</td>
-<td width="33%" valign="top"><b><code>pet</code>: Claude-Eule</b><br><img src="docs/img/templates/pet.png" alt="Pixel-Eule, die auf einem Laptop tippt" width="240" height="240"><br>Eine Pixel-Eule, die tippt, solange Claude Code arbeitet, und schläft, wenn es ruhig ist. Bewegt sich ab Firmware 0.10.0.</td>
+<td width="33%" valign="top"><b><code>pet</code>: Claude-Eule</b><br><img src="docs/img/loops/pet.gif" alt="Pixel-Eule, die auf einem Laptop tippt" width="240" height="240"><br>Eine Pixel-Eule, die tippt, solange Claude Code arbeitet, und schläft, wenn es ruhig ist. Bewegt sich ab Firmware 0.10.0.</td>
 </tr>
 </table>
 

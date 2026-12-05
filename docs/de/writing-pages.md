@@ -89,6 +89,8 @@ Neue CSS-Variablen: `--green` (`rgb(48,209,88)`), `--blue` (`rgb(64,156,255)`) u
 
 Eine Skript-Seite kann kleine Teile ihres Bilds bewegen: einen blinkenden Punkt, ein drehendes Icon, einen kleinen Zug. Du schreibst eine normale CSS-Animation und markierst das Element mit `data-loop`. Der Server nimmt die Animation als einige Einzelbilder auf und schickt sie einmal an das Display. Das Display legt sie in seinem Flash-Speicher ab und spielt sie in einer Endlosschleife ab. Firmware-Code schreibst du dafür nicht.
 
+![Die Wetterseite mit bewegtem Symbol, so wie das Display sie abspielt](../img/loops/weather.gif){ width="240" }
+
 Bewegung braucht Firmware 0.10.0 oder neuer. Ältere Firmware zeigt die Seite als Standbild, ohne Fehler.
 
 ### Einen Bereich markieren

@@ -1,7 +1,7 @@
 # pet
 
-![Preview of the pet page while Claude is working](../../img/templates/pet.png)
-![Preview of the pet page while Claude is asleep](../../img/templates/pet-sleeping.png)
+![Preview of the pet page while Claude is working](../../img/loops/pet.gif)
+![Preview of the pet page while Claude is asleep](../../img/loops/pet-sleeping.gif)
 
 ## What it shows
 

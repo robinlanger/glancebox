@@ -89,6 +89,8 @@ New CSS variables: `--green` (`rgb(48,209,88)`), `--blue` (`rgb(64,156,255)`) an
 
 A script page can make small parts of its picture move: a blinking dot, a turning icon, a small train. You write a normal CSS animation and mark the element with `data-loop`. The server records the animation as a few frames and sends them to the display once. The display keeps them in its flash memory and plays them in an endless loop. You do not write any firmware code for this.
 
+![The weather page with a moving icon, as the display plays it](../img/loops/weather.gif){ width="240" }
+
 Movement needs firmware 0.10.0 or newer. Older firmware shows the page as a still picture, without errors.
 
 ### Marking a region

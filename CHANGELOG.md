@@ -17,10 +17,13 @@ The first time a page with a new animation is shown, the display downloads it (u
 usually for one or two seconds, at most for about 20. After that the loop plays from the
 display's flash memory.
 
-Checked with server tests, browser tests and firmware tests without a device. This
-implementation has not run on a real display yet: an earlier throwaway prototype of the same idea
-ran on one SmallTV Ultra, this code did not. There was no smoketest on hardware and no 24 h soak
-for this release.
+Checked with server tests, browser tests and firmware tests, and on one SmallTV Ultra: the loops of
+`clock`, `weather`, `bahn`, `kuma` and `pet` played from the display's flash memory without a late frame (2 to 20 ms drawing
+time per frame, about 29 kB free memory), and the OTA smoketest passed with 0.9.0 as the previous
+version. Both mixed setups were tried for a few minutes each and show still pictures without
+errors: firmware 0.10.0 with a 0.9.0 server, and firmware 0.9.0 with a 0.10.0 server. There was
+no 24 h soak for this release; the longest run was about 80 minutes. Not tried on a device: a
+failed download, a full flash memory and the `printer` animation.
 
 ### Added
 
