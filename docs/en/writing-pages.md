@@ -33,9 +33,17 @@ def fetch(options: dict, ctx) -> dict:
 - `validate(options)` is optional. Raise `ValueError("...")` to reject a bad configuration. The server then refuses to start and shows your message with the page number.
 - `MIN_REFRESH = 60` is optional (an integer). It sets the smallest allowed `refresh` for your page, for example to respect a rate limit.
 - `DEFAULT_REFRESH = 5` is optional (an integer). It is your page's `refresh` when the page entry in `config.yaml` sets none; without it `refresh` defaults to `duration`. Below `MIN_REFRESH` it is raised to `MIN_REFRESH`.
+- `LIVE_POLL = 3` is optional (an integer from 2 to 30). While your page is on the display, the display asks for a new picture after at most this many seconds, so a change shows up quickly. As long as the picture stays the same, the answer is a short "not modified". Use it only for pages that really change within seconds, like `pet`.
 - Other `.py` files in the same folder can be imported with `from .helper import something`.
 
-`options` holds every key of the page entry in `config.yaml` except `type`, `duration`, `refresh` and `time_format`. `ctx` has these fields:
+Two keys in the result of `fetch` are for the server, not for the template. Both are optional:
+
+- `"_next_change": <Unix time>`: your data will change at this moment even without new input, for example when a state runs out. The server renders the page again then at the latest, even if `refresh` has not passed yet. Leave it out when there is no such moment.
+- `"_attention": True`: your page asks to be shown now. A page entry with [`takeover: true`](configuration.md#options-every-page-has) is then shown in place of the page whose turn it is, until a later result says `False` or leaves the key out. Without `takeover` it changes nothing.
+
+A value of the wrong type (a text instead of a number, a number instead of `True`/`False`) is ignored with a warning in the log.
+
+`options` holds every key of the page entry in `config.yaml` except `type`, `duration`, `refresh`, `time_format` and `takeover`. `ctx` has these fields:
 
 | Field | Meaning |
 | --- | --- |
@@ -45,6 +53,7 @@ def fetch(options: dict, ctx) -> dict:
 | `ctx.time_format` | `24h` or `12h`: the page's own `time_format`, else the top-level one |
 | `ctx.clock(when=None)` | a time of day as text in that format, `14:05` or `2:05 PM`; without `when` the current time (`ctx.now`) |
 | `ctx.pushed(channel)` | the latest data pushed to the server, see [Data pushed to the server](#data-pushed-to-the-server) |
+| `ctx.agents` | the states of Claude Code and Codex sessions that the `glancebox-agent` hook reported on push channel `agent`, for example `ctx.agents.state("any", ctx.now.timestamp())` → `("working", "claude")`. Used by `pet`; see `server/glancebox/agents.py`. Empty without a push inbox |
 
 Use `ctx.clock()` for every time of day you show, so the page follows `time_format`. Existing pages that format the time themselves, for example with `strftime("%H:%M")`, keep working and simply stay in 24 hours. Durations such as "in 2:13" are not times of day; format them yourself.
 
@@ -184,7 +193,7 @@ def fetch(options, ctx):
 - `PUSH_KEYS` maps each channel name to a tuple of key names. Channel names match `^[a-z0-9_-]{1,32}$`. A malformed `PUSH_KEYS` stops the server at startup with a clear message.
 - `ctx.pushed(channel)` returns the latest push or `None` if nothing arrived since the server started. `.data` is a dict with only the declared keys. `.received_at` is the time of arrival in seconds since the epoch (Unix time).
 - Every other key of a push is dropped. Nothing is written to disk: the data lives in RAM only, so it is gone after a restart.
-- A push does not render the page at once. The page picks up new data on its next `refresh`. Pages that only read pushes need no network, so `refresh: 30` is cheap and recommended.
+- A push renders every page whose type reads that channel again within about a second, at most once every 2 seconds per page. The display still gets the new picture only when it asks next; add `LIVE_POLL` if that should happen within seconds. Without a push the page picks up data on its next `refresh`. Pages that only read pushes need no network, so `refresh: 30` is cheap and recommended.
 
 The endpoint is off until you set `push_key` (see [Configuration](configuration.md)). Put the key in `.env` next to `docker-compose.yml` and refer to it in `config.yaml`:
 

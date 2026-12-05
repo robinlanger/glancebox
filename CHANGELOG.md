@@ -4,6 +4,53 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/). Firmware and server share one version (`VERSION`).
 
+## [0.11.0]
+
+The `pet` owl now shows within seconds what Claude Code or OpenAI Codex is doing: working, needs
+you, done or asleep. A new small hook script, `glancebox-agent`, reports each change of state
+from your computer; the server draws the page again as soon as a report arrives, and while the
+owl is on the display, the display asks for a new picture every 3 seconds. With `takeover: true`
+the owl comes to the front of a mixed playlist while the agent needs you. Server only: the
+firmware is unchanged from 0.10.0. The release still ships a firmware file with the new version
+number; flashing it is optional. Without the new hook the owl behaves as in 0.10.0.
+
+Checked with server tests, browser tests and tests of the hook scripts. The Codex hook was
+checked only with simulated hook data, not with a real Codex. The PowerShell script
+`glancebox-agent.ps1` has not been run at all yet. Not tested on a display yet: how fast the owl
+changes on the real device and how `takeover` behaves in a mixed playlist.
+
+### Added
+
+- `tools/statusline/glancebox-agent.sh` and `glancebox-agent.ps1`: a hook for Claude Code
+  (`~/.claude/settings.json`) and Codex (`~/.codex/hooks.json`), called as
+  `glancebox-agent.sh claude` or `glancebox-agent.sh codex`. It maps the hook events to
+  `working`, `waiting`, `done` and `end` and posts them to the new push channel `agent`. It sends
+  only the agent name, the session ID and the state: no prompt, path or tool name leaves the
+  computer. It uses the same `push.env` as the usage hook, prints nothing, always returns at
+  once and sends the same state of a session at most every 15 seconds. Setup with ready JSON
+  blocks: [pet: Setup](docs/en/templates/pet.md#setup).
+- `pet`: new states `waiting` ("needs you": the owl waves, a red `!` blinks) and `done` (happy
+  eyes and a green check mark, for one minute). New option `agent` (`any`, `claude`, `codex`);
+  the text names the agent, for example `Codex is done`. `state` also accepts `waiting` and
+  `done`. In `auto` the owl follows the new hook once it has reported within 12 hours; the most
+  urgent session wins (needs you before working before done before asleep). Without the new
+  hook the old rule with the Claude usage hook still applies.
+- New page key `takeover` (every page, default `false`): a page that asks for attention is shown
+  in place of the page whose turn it is. Today only `pet` asks, while the agent needs you (at
+  most 5 minutes in a row) and for 20 seconds after it is done. With any `takeover` page the
+  display asks for a new picture at least every 5 seconds. See
+  [Server configuration](docs/en/configuration.md#options-every-page-has).
+- Your own pages: `LIVE_POLL` (2 to 30 seconds) makes the display ask that often while the page
+  is shown; `fetch` may return `_next_change` (render again at this time at the latest) and
+  `_attention` (for `takeover`); `ctx.agents` holds the agent states. See
+  [Writing your own pages](docs/en/writing-pages.md#pagepy).
+
+### Changed
+
+- A push now renders every page whose type reads that channel again within about a second (at
+  most every 2 seconds per page), instead of waiting for its next `refresh`. This also applies
+  to the `ai` page with provider `claude`.
+
 ## [0.10.0]
 
 Pages can move. A page marks small parts of its picture with `data-loop`; the server records

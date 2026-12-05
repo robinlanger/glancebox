@@ -59,8 +59,9 @@ pages:
 | `duration` | `interval` | Wie viele Sekunden die Seite auf dem Display bleibt. |
 | `refresh` | `duration` | Eine Seite wird höchstens alle `refresh` Sekunden neu gerendert. Nimm einen größeren Wert für Daten, die sich langsam ändern, oder für Dienste, die Anfragen begrenzen. Ein Seitentyp kann einen eigenen Standard und ein eigenes Minimum haben, zum Beispiel `energy`: Standard 5, mindestens 2; `printer`: Standard 10, mindestens 5. |
 | `time_format` | oberstes `time_format` | `24h` oder `12h` nur für diese Seite; überschreibt den Wert auf oberster Ebene. Ein leerer Wert ist hier ein Fehler. |
+| `takeover` | `false` | `true` oder `false`. Mit `true` kommt die Seite nach vorn, anstelle der Seite, die dran wäre, solange sie um Aufmerksamkeit bittet. Das nutzen nur Seitentypen, die um Aufmerksamkeit bitten; heute ist das [`pet`](templates/pet.md) mit `state: auto` (solange der Agent dich braucht und gleich nachdem er fertig ist). Auf anderen Seiten bewirkt es nichts. Siehe [So verhält sich die Playlist](#so-verhält-sich-die-playlist). |
 
-Wie `type`, `duration` und `refresh` landet `time_format` nie in den Optionen der Seite. Alle anderen Schlüssel gehören zum Seitentyp und stehen unten. Fertige Seiten mit Vorschaubildern findest du im [Vorlagen-Katalog](templates/README.md).
+Wie `type`, `duration` und `refresh` landen `time_format` und `takeover` nie in den Optionen der Seite. Alle anderen Schlüssel gehören zum Seitentyp und stehen unten. Fertige Seiten mit Vorschaubildern findest du im [Vorlagen-Katalog](templates/README.md).
 
 ## Seitentyp: url
 
@@ -202,17 +203,20 @@ Wie viel von einem KI-Abo oder Budget verbraucht ist, ein Anbieter pro Seite: `c
 
 ## Seitentyp: pet
 
-Eine Pixel-Eule, die auf einem Laptop tippt, solange Claude Code arbeitet, und sonst schläft. `state: auto` entscheidet nach den Meldungen des Claude-Nutzungs-Hooks oder des Statuszeilen-Skripts der Seite `ai` (braucht `push_key`); `working` oder `sleeping` legen das Bild fest. Ohne `refresh` schaut die Seite alle 30 Sekunden nach. Ausführlich: [pet](templates/pet.md).
+Eine Pixel-Eule, die zeigt, ob Claude Code oder OpenAI Codex arbeitet, dich braucht, fertig ist oder schläft. `state: auto` entscheidet nach den Meldungen des Hooks `glancebox-agent`, ohne ihn nach dem Claude-Nutzungs-Hook oder dem Statuszeilen-Skript der Seite `ai` (braucht `push_key`); `working`, `waiting`, `done` oder `sleeping` legen das Bild fest. `agent` wählt, wessen Meldungen zählen (`any`, `claude`, `codex`). Eine Meldung zeichnet die Seite innerhalb von Sekunden neu; ohne Meldung schaut die Seite alle 30 Sekunden nach. Mit `takeover: true` kommt die Eule nach vorn, solange der Agent dich braucht. Ausführlich, mit Einrichtung der Hooks: [pet](templates/pet.md).
 
 ```yaml
 - type: pet
   state: auto
+  agent: any
+  takeover: true
 ```
 
 ## So verhält sich die Playlist
 
 - Welche Seite gerade läuft, ergibt sich aus der **Uhrzeit**: Die Anzeigedauern aller Seiten ergeben zusammen einen Zyklus, und die Position im Zyklus ist die aktuelle Zeit modulo dieser Summe. Der Server merkt sich nichts pro Gerät, also zeigen mehrere Displays gleichzeitig dieselbe Seite.
-- Das Display fragt nach der Zeit, die der Server nennt, nach dem nächsten Bild. Diese Zeit liegt immer zwischen 2 und 30 Sekunden. Das Bild wird nur übertragen, wenn es sich geändert hat, sonst antwortet der Server „nicht geändert“.
+- Das Display fragt nach der Zeit, die der Server nennt, nach dem nächsten Bild. Diese Zeit liegt immer zwischen 2 und 30 Sekunden. Das Bild wird nur übertragen, wenn es sich geändert hat, sonst antwortet der Server „nicht geändert“. Manche Seitentypen verlangen eine kürzere Zeit, solange sie auf dem Display stehen, zum Beispiel `pet` alle 3 Sekunden.
+- **Vortritt (`takeover`):** Eine Seite mit `takeover: true`, die um Aufmerksamkeit bittet, wird anstelle der Seite gezeigt, die dran wäre, und das Display fragt nach spätestens 3 Sekunden wieder. Tun das mehrere, gewinnt die erste in der Liste. Hört sie auf zu bitten, entscheidet wieder die Uhr. Solange irgendeine Seite `takeover: true` hat, fragt das Display auf jeder Seite spätestens alle 5 Sekunden, damit der Wechsel schnell ankommt.
 - Die Bilder sind Baseline-JPEGs mit 240x240 Pixeln und höchstens 24 576 Bytes. Der Server wählt die höchste Qualität, die passt (höchstens 95, mit voller Farbauflösung), und weicht bei sehr detailreichen Bildern auf halbe Farbauflösung und niedrigere Qualität (bis auf 40) aus. Fotos und feine Verläufe können trotzdem scheitern, einfarbige Flächen funktionieren am besten.
 - Fällt eine Seite aus (Datenquelle down, Fehler im Template), zeigt der Server **bis zu 10 Minuten lang ihr letztes gutes Bild** weiter. Danach wird die Seite übersprungen. Funktioniert gar keine Seite, zeigt das Display eine Fehlerseite statt eines schwarzen Bildschirms. Fehler stehen im Log und auf der Vorschauseite.
 

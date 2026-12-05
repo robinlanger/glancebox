@@ -7,7 +7,7 @@ Your display works. Now make it show what you care about.
 
 ## Add ready-made pages
 
-1. Pick pages from the [template catalog](../templates/README.md): departures, clock, weather, Uptime Kuma, Home Assistant, AI usage, the Claude owl.
+1. Pick pages from the [template catalog](../templates/README.md): departures, clock, weather, Uptime Kuma, Home Assistant, AI usage, the owl for Claude Code and Codex.
 2. Copy the example of each page into the `pages:` list of `config.yaml`.
 3. Restart the server:
 

@@ -208,6 +208,8 @@ The `claude` command must be installed on this computer and work in a terminal t
 [ "$GLANCEBOX_USAGE" = 1 ] && exit 0
 ```
 
+**The pet owl:** the [pet](pet.md) page has a hook of its own, `glancebox-agent`. It reports within seconds whether Claude Code or Codex is working, needs you or is done, and sits next to the usage hook in the same `settings.json`. It needs only the `push_key` and `push.env` from above. See [pet: Setup](pet.md#setup), including an example with both hooks.
+
 **What was tested:** this project tried Claude Code without its terminal view on macOS: a headless session (`claude -p`) ran the hooks, and the script sent the usage report to a local test receiver. Not tried yet are live sessions in T3 Code, the desktop app and IDE extensions, and Windows and Linux.
 
 **Experimental:** Anthropic marks this usage report as experimental. A Claude Code update can change or remove it. Then the script may send nothing, or the page may show `No limit data`, until this project is updated. When nothing is sent, the page keeps showing the last values with their `As of` time. With an API key instead of a Claude plan, or with an older Claude Code, there is no usage report either.

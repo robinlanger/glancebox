@@ -7,7 +7,7 @@ Dein Display läuft. Jetzt zeigt es, was dich interessiert.
 
 ## Fertige Seiten eintragen
 
-1. Such dir Seiten im [Vorlagen-Katalog](../templates/README.md) aus: Abfahrten, Uhr, Wetter, Uptime Kuma, Home Assistant, KI-Verbrauch, die Claude-Eule.
+1. Such dir Seiten im [Vorlagen-Katalog](../templates/README.md) aus: Abfahrten, Uhr, Wetter, Uptime Kuma, Home Assistant, KI-Verbrauch, die Eule für Claude Code und Codex.
 2. Kopier das Beispiel jeder Seite in die Liste `pages:` in `config.yaml`.
 3. Starte den Server neu:
 
