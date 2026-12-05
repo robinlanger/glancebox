@@ -16,6 +16,7 @@ back up to a scale x scale block.
 import hashlib
 import logging
 import math
+import time
 import zlib
 from dataclasses import dataclass
 
@@ -131,13 +132,27 @@ def where(label: str) -> str:
     return f"{label}: " if label else ""
 
 
+_warned: dict[tuple[str, str], float] = {}  # (label, message) -> when it was last logged
+
+
+def _warn_daily(label: str, message: str, now: float | None = None) -> None:
+    """Log the warning once per day per page and message; pages re-render every minute."""
+    now = time.monotonic() if now is None else now
+    for key in [k for k, t in _warned.items() if now - t >= DAY]:
+        del _warned[key]
+    if (label, message) in _warned:
+        return
+    _warned[(label, message)] = now
+    log.warning("%s%s", where(label), message)
+
+
 def parse_regions(raw: list[dict], label: str = "") -> list[Region]:
     """The valid regions from the browser's raw list; invalid ones are logged and dropped."""
     accepted: list[Region] = []
     for index, item in enumerate(raw):
         result = _region(item if isinstance(item, dict) else {}, accepted)
         if isinstance(result, str):
-            log.warning("%sloop region %d ignored: %s", where(label), index, result)
+            _warn_daily(label, f"loop region {index} ignored: {result}")
         else:
             accepted.append(result)
     return accepted
@@ -153,8 +168,7 @@ def too_large(regions: list[Region], label: str = "") -> bool:
     size = blob_size(regions)
     if size <= MAX_BLOB:
         return False
-    log.warning("%sloops ignored: blob too large (%d bytes, at most %d)",
-                where(label), size, MAX_BLOB)
+    _warn_daily(label, f"loops ignored: blob too large ({size} bytes, at most {MAX_BLOB})")
     return True
 
 
@@ -203,8 +217,8 @@ def build(captures: list[Capture], label: str = "") -> Loops | None:
     """Pack the captures into one blob; None when there is nothing to animate."""
     for index, cap in enumerate(captures):
         if len(cap.frames) != cap.region.frames:
-            log.warning("%sloop region %d ignored: %d frames captured, %d expected",
-                        where(label), index, len(cap.frames), cap.region.frames)
+            _warn_daily(label, f"loop region {index} ignored: {len(cap.frames)} frames "
+                               f"captured, {cap.region.frames} expected")
     captures = [c for c in captures if len(c.frames) == c.region.frames]
     if not captures:
         return None

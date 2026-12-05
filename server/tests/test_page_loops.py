@@ -29,6 +29,8 @@ def _load():
 
 
 rp = _load()
+ANIMATED = ["clock", "clock-12h", "weather", "bahn", "kuma-ok", "kuma-down",
+            "printer-printing", "pet", "pet-sleeping"]
 
 
 async def loops_of(name: str, data_override: dict | None = None) -> Loops | None:
@@ -45,13 +47,18 @@ async def loops_of(name: str, data_override: dict | None = None) -> Loops | None
     return loops
 
 
-@pytest.mark.parametrize("name", ["clock", "clock-12h", "weather", "bahn", "kuma-ok",
-                                  "kuma-down", "printer-printing", "pet",
-                                  "pet-sleeping"])
+@pytest.mark.parametrize("name", ANIMATED)
 async def test_page_has_loop(name):
     loops = await loops_of(name)
     assert loops is not None
     assert len(loops.captures) == 1
+
+
+@pytest.mark.parametrize("name", ANIMATED)
+async def test_still_is_deterministic(name):
+    # Frame 0 is the still: a still that differs by a pixel is another flash file on the device.
+    hashes = {(await loops_of(name)).hash for _ in range(4)}
+    assert len(hashes) == 1
 
 
 async def test_clock_colon_hash_is_the_same_at_any_time():
@@ -158,3 +165,17 @@ async def test_energy_and_url_pages_have_no_loop():
         assert frame is not None and frame.loops is None
     finally:
         srv.shutdown()
+
+
+async def test_weather_bolt_is_lit_in_the_still():
+    # The still is frame 0; old firmware and `animations: false` show only that.
+    loops = await loops_of("weather", {"icon": "thunder"})
+
+    def lit(frame):
+        rgb = frame.convert("RGB")
+        return sum(1 for x in range(rgb.width) for y in range(rgb.height)
+                   if (px := rgb.getpixel((x, y)))[0] > 200 and px[1] > 170 and px[2] < 80)
+
+    counts = [lit(f) for f in loops.captures[0].frames]
+    assert counts[0] > 20 and counts[0] == max(counts)
+    assert min(counts) < counts[0] / 2  # it does flicker

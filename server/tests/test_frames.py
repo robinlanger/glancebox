@@ -386,3 +386,35 @@ async def test_guard_blocks_31st_new_loop_of_a_page(tmp_path, caplog):
     assert store.get(0, 31).jpeg.startswith(b"jpeg:") and store.last_error(0) is None
     warnings = [rec for rec in caplog.records if "loop" in rec.getMessage()]
     assert len(warnings) == 1 and "pages[0]" in warnings[0].getMessage()
+
+
+class FlakyLoopRenderer(LoopRenderer):
+    """The first capture fails (no loops), later ones succeed with the same loops."""
+
+    async def render_html_loops(self, html, timeout_s=10, label=""):
+        self.loop_calls += 1
+        jpeg = await self.render_html(html, timeout_s)
+        return jpeg, None if self.loop_calls == 1 else make_loops(0)
+
+
+async def test_skip_unchanged_page_without_loops_renders_again_after_10_minutes(tmp_path):
+    t = script_type(tmp_path, "a", lambda o, c: {"v": "same"}, skip_unchanged=True)
+    cfg, r, store = make_cfg(page(0, "a", 5)), FlakyLoopRenderer(), FrameStore(1)
+    await refresh_once(cfg, {"a": t}, r, store, 0)
+    assert store.get(0, 0).loops is None and r.loop_calls == 1
+    await refresh_once(cfg, {"a": t}, r, store, 595)
+    assert r.loop_calls == 1  # within 10 minutes: the unchanged frame stays
+    await refresh_once(cfg, {"a": t}, r, store, 600)
+    assert r.loop_calls == 2 and store.get(0, 600).loops is not None
+    for now in (605, 1200, 1800):  # with loops: unchanged data never renders again
+        await refresh_once(cfg, {"a": t}, r, store, now)
+    assert r.loop_calls == 2
+
+
+async def test_skip_unchanged_without_animations_never_retries(tmp_path):
+    t = script_type(tmp_path, "a", lambda o, c: {"v": "same"}, skip_unchanged=True)
+    cfg = dataclasses.replace(make_cfg(page(0, "a", 5)), animations=False)
+    r, store = LoopRenderer(), FrameStore(1)
+    for now in (0, 600, 1200):
+        await refresh_once(cfg, {"a": t}, r, store, now)
+    assert len(r.html_calls) == 1

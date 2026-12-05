@@ -517,6 +517,35 @@ async def test_render_html_plain_pauses_animations(monkeypatch):
 
 
 @pytest.mark.browser
+async def test_animation_that_refuses_the_pause_keeps_the_still(caplog):
+    refusing = ANIM.replace(
+        "<style>", "<script>Animation.prototype.pause = () => { throw new Error('no'); };"
+                   "</script><style>", 1)
+    async with Renderer() as r:
+        jpeg = await r.render_html(refusing)
+        jpeg2, _loops = await r.render_html_loops(refusing)
+    assert Image.open(io.BytesIO(jpeg)).format == "JPEG"
+    assert Image.open(io.BytesIO(jpeg2)).format == "JPEG"
+    assert "animations not paused" not in caplog.text  # skipped inside the script
+
+
+@pytest.mark.browser
+async def test_failing_pause_step_keeps_the_still(monkeypatch, caplog):
+    original = Page.evaluate
+
+    async def failing_pause(self, expression, *args, **kwargs):
+        if "pause()" in expression:
+            raise PlaywrightError("pause broke")
+        return await original(self, expression, *args, **kwargs)
+
+    monkeypatch.setattr(Page, "evaluate", failing_pause)
+    async with Renderer() as r:
+        jpeg = await r.render_html(ANIM)
+    assert Image.open(io.BytesIO(jpeg)).format == "JPEG"
+    assert "animations not paused" in caplog.text and "pause broke" in caplog.text
+
+
+@pytest.mark.browser
 async def test_invalid_region_renders_still(caplog):
     async with Renderer() as r:
         jpeg, loops = await r.render_html_loops(
@@ -573,7 +602,9 @@ async def test_regions_over_blob_limit_take_no_frames(monkeypatch, caplog):
     assert Image.open(io.BytesIO(jpeg)).format == "JPEG"
     assert loops is None
     assert len(calls) == 1  # only the still
-    (record,) = [rec for rec in caplog.records if rec.levelname == "WARNING"]
+    # Only the loop warnings: in a container glancebox.render also warns about the sandbox.
+    (record,) = [rec for rec in caplog.records
+                 if rec.name == "glancebox.loops" and rec.levelname == "WARNING"]
     assert record.getMessage().startswith("loops ignored: blob too large")
 
 

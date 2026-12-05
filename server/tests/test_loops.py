@@ -161,3 +161,59 @@ def test_guard_allows_30_new_per_day_then_blocks():
     assert g.allow(1, "h3", 10.0)            # known digest
     assert g.allow(2, "new", 10.0)           # other page
     assert g.allow(1, "new", 86401.0)        # window passed
+
+
+def test_same_warning_is_logged_once_per_day(caplog):
+    for _ in range(3):
+        assert loops.parse_regions([raw(loop="abc")], "clock") == []
+    assert loops.parse_regions([raw(loop="abc")], "other") == []  # another page: its own
+    assert caplog.text.count("ignored") == 2
+    caplog.clear()
+    loops._warn_daily("clock", "loop region 0 ignored: x", now=0.0)
+    loops._warn_daily("clock", "loop region 0 ignored: x", now=loops.DAY - 1)
+    loops._warn_daily("clock", "loop region 0 ignored: x", now=loops.DAY)
+    assert caplog.text.count("ignored: x") == 2
+
+
+def test_blob_too_large_warning_is_logged_once(caplog):
+    regions = [loops.Region(0, i * 60, 240, 60, 48, 83, 8, 1, "") for i in range(4)]
+    assert loops.too_large(regions, "big") and loops.too_large(regions, "big")
+    assert caplog.text.count("too large") == 1
+
+
+# Golden vector shared with firmware/test/test_core/test_main.cpp (test_loop_golden_vector):
+# both files must hold exactly these values. Region A: 5x4 at 4 bpp (odd stored width, padded
+# rows), region B: 4x4 at 8 bpp and scale 2 (2x2 stored pixels); two frames each.
+GOLDEN_HEADER = "1;f24e8041d396848a;576;432975eb;0,0,5,4,2,250,4,1;10,0,4,4,2,250,8,2"
+GOLDEN_PALETTE = "ffffe00700f81f00"  # white, green, red, blue, black; the rest is zeros
+GOLDEN_A_ROWS = "213040213040213040213040" "403120403120403120403120"
+GOLDEN_B_ROWS = "0201" "0300" "0003" "0102"
+
+
+def golden_blob() -> bytes:
+    pal = bytes.fromhex(GOLDEN_PALETTE)
+    return (pal.ljust(32, b"\0") + bytes.fromhex(GOLDEN_A_ROWS)
+            + pal.ljust(512, b"\0") + bytes.fromhex(GOLDEN_B_ROWS))
+
+
+def test_golden_vector():
+    red, green, blue = (255, 0, 0), (0, 255, 0), (0, 0, 255)
+    white, black = (255, 255, 255), (0, 0, 0)
+
+    def img(rows):
+        im = Image.new("RGB", (len(rows[0]), len(rows)))
+        for y, row in enumerate(rows):
+            for x, color in enumerate(row):
+                im.putpixel((x, y), color)
+        return im
+
+    a = loops.Region(0, 0, 5, 4, 2, 250, 4, 1, "")
+    b = loops.Region(10, 0, 4, 4, 2, 250, 8, 2, "")
+    out = loops.build([
+        loops.Capture(a, (img([[red, green, blue, white, black]] * 4),
+                          img([[black, white, blue, green, red]] * 4))),
+        loops.Capture(b, (img([[red, red, green, green]] * 2 + [[blue, blue, white, white]] * 2),
+                          img([[white, white, blue, blue]] * 2 + [[green, green, red, red]] * 2))),
+    ])
+    assert out.header == GOLDEN_HEADER
+    assert out.blob == golden_blob()

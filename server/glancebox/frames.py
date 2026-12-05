@@ -28,6 +28,10 @@ from .render import SIZE, font_face_css, serif_face_css
 log = logging.getLogger(__name__)
 
 STALE_AFTER_S = 600
+# A SKIP_UNCHANGED page whose last full render brought no loops renders again after this long
+# even with unchanged data: the capture may have failed once, and the page would otherwise never
+# animate until its data changes. A page without any loops pays one render per 10 minutes.
+LOOP_RETRY_S = 600
 FETCH_TIMEOUT_S = 20
 TEMPLATES_DIR = Path(__file__).parent / "templates"
 ANIM_KEY = "_anim"  # reserved key in a page's fetch() result: the animation description
@@ -59,6 +63,7 @@ class FrameStore:
         self._frames: dict[int, Frame] = {}
         self._last_attempt: dict[int, float] = {}
         self._last_error: dict[int, str | None] = {}
+        self._full_render: dict[int, float] = {}  # page -> time of the last template render
         self.error_frame: Frame = self._make_frame(_static_error_jpeg(), 0.0)
         self._loop_guard = LoopGuard()
         self._guard_warned: dict[int, float] = {}  # page -> time of the last guard warning
@@ -108,6 +113,16 @@ class FrameStore:
 
     def last_error(self, index: int) -> str | None:
         return self._last_error.get(index)
+
+    def mark_full_render(self, index: int, now: float) -> None:
+        self._full_render[index] = now
+
+    def can_reuse(self, index: int, old: Frame, animations: bool, now: float) -> bool:
+        """True when ``old`` may stand for unchanged data without a new render."""
+        if old.loops is not None or not animations:
+            return True
+        last = self._full_render.get(index)
+        return last is not None and now - last < LOOP_RETRY_S
 
     def mark_attempt(self, index: int, now: float, error: str | None) -> None:
         self._last_attempt[index] = now
@@ -209,11 +224,13 @@ async def refresh_once(cfg: AppConfig, types: dict[str, PageType], renderer,
                 data = {k: v for k, v in raw.items() if k != ANIM_KEY}
                 anim = _encode_anim(raw.get(ANIM_KEY), label)
                 old = store.get(page.index, now)
-                if ptype.skip_unchanged and old is not None and old.data == data:
+                if (ptype.skip_unchanged and old is not None and old.data == data
+                        and store.can_reuse(page.index, old, cfg.animations, now)):
                     store.put(page.index, old.jpeg, now, anim=anim, data=data, loops=old.loops)
                     store.mark_attempt(page.index, now, None)
                     continue
                 jpeg, loops = await render_data(ptype, data, renderer, cfg.animations, label)
+                store.mark_full_render(page.index, now)
         except Exception as e:  # noqa: BLE001 - any page may fail; logged with traceback below
             error = redact_urls(f"{type(e).__name__}: {e}")
             # One record: the short error, then the traceback, both without URL secrets.
