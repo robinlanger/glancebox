@@ -253,3 +253,101 @@ async def test_refresh_once_forwards_inbox(tmp_path):
     r, store = CapturingRenderer(), FrameStore(1)
     await refresh_once(cfg, {"ai": t}, r, store, NOW, inbox)
     assert r.html == ["<p>pushed</p>"]
+
+
+def test_inbox_has_an_agent_board():
+    from glancebox.agents import AgentBoard
+    assert isinstance(PushInbox().agents, AgentBoard)
+
+
+def agent_client():
+    t = PageType("pet", "script", fetch=lambda o, c: {},
+                 push_keys={"agent": ("agent", "session", "state")})
+    return make_client(types={"pet": t})
+
+
+def test_push_agent_updates_the_board():
+    client, inbox = agent_client()
+    body = {"agent": "codex", "session": "abc", "state": "waiting", "cwd": "/x"}
+    assert client.post("/api/v1/push/agent", json=body, headers=AUTH).status_code == 204
+    assert inbox.agents.state("any", NOW) == ("waiting", "codex")
+    assert inbox.get("agent").data == {"agent": "codex", "session": "abc", "state": "waiting"}
+
+
+@pytest.mark.parametrize("body", [
+    {"agent": "codex", "session": "abc"},
+    {"agent": "codex", "session": 5, "state": "working"},
+    {"agent": ["codex"], "session": "abc", "state": "working"},
+    {"agent": "codex", "session": "abc", "state": {"x": 1}},
+    {"agent": "gemini", "session": "abc", "state": "working"},
+    {"agent": "codex", "session": "x" * 65, "state": "working"},
+])
+def test_push_agent_with_bad_values_is_204_without_effect(body):
+    client, inbox = agent_client()
+    assert client.post("/api/v1/push/agent", json=body, headers=AUTH).status_code == 204
+    assert inbox.agents.state("any", NOW) == ("sleeping", None)
+    assert inbox.agents.known("any", NOW) is False
+
+
+def test_push_on_other_channels_leaves_the_board_alone():
+    client, inbox = make_client()
+    body = {"rate_limits": 1, "agent": "claude", "session": "s", "state": "working"}
+    assert client.post(URL, json=body, headers=AUTH).status_code == 204
+    assert inbox.agents.known("any", NOW) is False
+
+
+def test_page_context_default_agents_is_an_empty_board():
+    from datetime import datetime
+    ctx = PageContext(datetime(2026, 1, 1), "de", "Europe/Berlin")
+    assert ctx.agents.state("any", NOW) == ("sleeping", None)
+    other = PageContext(datetime(2026, 1, 1), "de", "Europe/Berlin")
+    assert other.agents is not ctx.agents
+
+
+async def test_page_ctx_agents_comes_from_the_inbox(tmp_path):
+    (tmp_path / "template.html").write_text("<p>{{ v }}</p>")
+    t = PageType("pet", "script",
+                 fetch=lambda o, c: {"v": c.agents.state("any", c.now.timestamp())[0]},
+                 template_path=tmp_path / "template.html")
+    inbox = PushInbox()
+    inbox.agents.update("claude", "s", "done", NOW - 1)
+    r = CapturingRenderer()
+    await render_page(PageConfig(0, "pet", {}, 30, 30), t,
+                      AppConfig(30, "Europe/Berlin", "de", (), ()), r, NOW, inbox)
+    assert r.html == ["<p>done</p>"]
+
+
+def wake_client(*page_types, clock=None):
+    types = {
+        "ai": PageType("ai", "script", fetch=lambda o, c: {},
+                       push_keys={"claude": ("rate_limits",)}),
+        "pet": PageType("pet", "script", fetch=lambda o, c: {},
+                        push_keys={"claude": (), "agent": ("agent", "session", "state")}),
+        "clock": PageType("clock", "script", fetch=lambda o, c: {}),
+    }
+    pages = tuple(PageConfig(i, t, {}, 30, 30) for i, t in enumerate(page_types))
+    cfg = AppConfig(30, "Europe/Berlin", "de", pages, (), KEY)
+    store = FrameStore(len(pages))
+    now = [NOW]
+    app = create_app(cfg, store, lambda: now[0], types=types, start_worker=False)
+    return TestClient(app), store, now
+
+
+def test_push_wakes_the_pages_that_read_the_channel():
+    client, store, _ = wake_client("ai", "clock", "pet", "ai")
+    assert client.post(URL, json=GOOD, headers=AUTH).status_code == 204
+    assert [store.due(i, NOW) for i in range(4)] == [True, False, True, True]
+
+
+def test_push_agent_wakes_only_pet():
+    client, store, _ = wake_client("ai", "pet")
+    body = {"agent": "claude", "session": "s", "state": "working"}
+    assert client.post("/api/v1/push/agent", json=body, headers=AUTH).status_code == 204
+    assert [store.due(i, NOW) for i in range(2)] == [False, True]
+
+
+def test_rejected_push_wakes_nothing():
+    client, store, _ = wake_client("ai")
+    assert client.post(URL, json=GOOD).status_code == 401
+    assert client.post(URL, content=b"[1]", headers=AUTH).status_code == 422
+    assert store.due(0, NOW) is False

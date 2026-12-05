@@ -29,6 +29,8 @@ from .schedule import clamp_next_in, select
 log = logging.getLogger(__name__)
 
 ERROR_NEXT_IN = 10
+TAKEOVER_NEXT_IN = 3  # a page shown by takeover is asked for again this soon
+TAKEOVER_WATCH_NEXT_IN = 5  # with any takeover page, every page is asked for this soon
 LOOP_DIGEST_RE = re.compile(r"[0-9a-f]{16}")  # Loops.hash
 _env = jinja2.Environment(loader=jinja2.FileSystemLoader(str(TEMPLATES_DIR)), autoescape=True)
 
@@ -194,6 +196,15 @@ def create_app(cfg: AppConfig, store: FrameStore, clock: Callable[[], float] = t
     # without explicit types (tests) nothing can be pushed.
     app.state.inbox = inbox = PushInbox()
     push_allow = merge_push_keys(types) if types is not None else {}
+    # channel -> pages whose type reads it; a push renders them again right away.
+    wake_pages: dict[str, list[int]] = {}
+    for p in cfg.pages:
+        page_type = (types or {}).get(p.type)
+        for channel in page_type.push_keys if page_type is not None else ():
+            wake_pages.setdefault(channel, []).append(p.index)
+    live_poll = [None if types is None or types.get(p.type) is None
+                 else types[p.type].live_poll for p in cfg.pages]
+    any_takeover = any(p.takeover for p in cfg.pages)
     durations = [p.duration for p in cfg.pages]
     tz = ZoneInfo(cfg.timezone)
 
@@ -216,7 +227,14 @@ def create_app(cfg: AppConfig, store: FrameStore, clock: Callable[[], float] = t
         now = clock()
         if seen is not None:
             seen.mark(now)
-        index, to_switch = select(durations, store.available(now), now)
+        available = store.available(now)
+        # Takeover first: the first available page that asks for attention beats the slot.
+        index = next((p.index for p in cfg.pages if p.takeover and available[p.index]
+                      and store.attention(p.index)), None)
+        if index is not None:
+            to_switch = float(TAKEOVER_NEXT_IN)
+        else:
+            index, to_switch = select(durations, available, now)
         if index is None:
             return jpeg_response(request, store.error_frame, ERROR_NEXT_IN)
         current = store.get(index, now)
@@ -225,7 +243,12 @@ def create_app(cfg: AppConfig, store: FrameStore, clock: Callable[[], float] = t
         last = store.last_attempt(index)
         until_refresh = 0.0 if last is None else max(
             0.0, last + cfg.pages[index].refresh - now)
-        return jpeg_response(request, current, clamp_next_in(min(to_switch, until_refresh)))
+        caps = [to_switch, until_refresh]
+        if live_poll[index] is not None:
+            caps.append(live_poll[index])
+        if any_takeover:
+            caps.append(TAKEOVER_WATCH_NEXT_IN)
+        return jpeg_response(request, current, clamp_next_in(min(caps)))
 
     if ui:
         _add_overview(app, cfg, store, clock)
@@ -262,7 +285,14 @@ def create_app(cfg: AppConfig, store: FrameStore, clock: Callable[[], float] = t
             body = None
         if not isinstance(body, dict):
             raise HTTPException(422, "body must be a JSON object")
-        inbox.put(channel, {k: body[k] for k in allowed if k in body}, clock())
+        now = clock()
+        inbox.put(channel, {k: body[k] for k in allowed if k in body}, now)
+        if channel == "agent":
+            fields = [body.get(k) for k in ("agent", "session", "state")]
+            if all(isinstance(f, str) for f in fields):
+                inbox.agents.update(*fields, now)
+        for index in wake_pages.get(channel, ()):
+            store.wake(index, now)
         return Response(status_code=204)
 
     @app.get("/healthz")

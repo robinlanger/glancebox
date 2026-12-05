@@ -4,6 +4,7 @@ import logging
 from datetime import datetime
 from pathlib import Path
 
+import pytest
 from PIL import Image
 
 from glancebox.anim import Anim, Track
@@ -418,3 +419,121 @@ async def test_skip_unchanged_without_animations_never_retries(tmp_path):
     for now in (0, 600, 1200):
         await refresh_once(cfg, {"a": t}, r, store, now)
     assert len(r.html_calls) == 1
+
+
+def test_wake_makes_a_page_due_at_most_every_2_s():
+    store = FrameStore(2)
+    assert store.due(0, 0) is False
+    store.wake(0, 10)
+    assert store.due(0, 10) and not store.due(1, 10)
+    store.take_due(0)
+    store.wake(0, 10.5)          # too soon after the last wake: due 2 s after it
+    assert not store.due(0, 11.9) and store.due(0, 12)
+    store.wake(0, 11)            # still pending: does not move the time
+    assert store.due(0, 12)
+    store.take_due(0)
+    assert not store.due(0, 100)
+
+
+async def test_woken_page_renders_before_its_refresh_interval(tmp_path):
+    values = iter(["a", "b", "c", "d"])
+    t = script_type(tmp_path, "a", lambda o, c: {"v": next(values)})
+    cfg, r, store = make_cfg(page(0, "a", 60)), FakeRenderer(), FrameStore(1)
+    await refresh_once(cfg, {"a": t}, r, store, 0)
+    store.wake(0, 5)
+    await refresh_once(cfg, {"a": t}, r, store, 5)
+    assert r.html_calls == ["<p>a</p>", "<p>b</p>"]
+    await refresh_once(cfg, {"a": t}, r, store, 6)    # wake consumed
+    store.wake(0, 6)
+    await refresh_once(cfg, {"a": t}, r, store, 6.5)  # throttled until 7
+    assert len(r.html_calls) == 2
+    await refresh_once(cfg, {"a": t}, r, store, 7)
+    assert r.html_calls[-1] == "<p>c</p>"
+
+
+async def test_wake_during_fetch_is_not_lost(tmp_path):
+    store = FrameStore(1)
+
+    def fetch(o, c):
+        store.wake(0, 1)  # a push arriving while the page fetches
+        return {"v": "x"}
+
+    t = script_type(tmp_path, "a", fetch)
+    cfg, r = make_cfg(page(0, "a", 60)), FakeRenderer()
+    store.wake(0, 0)
+    await refresh_once(cfg, {"a": t}, r, store, 0)
+    assert store.due(0, 2)
+
+
+async def test_next_change_makes_the_page_due_then(tmp_path):
+    t = script_type(tmp_path, "a", lambda o, c: {"v": "x", "_next_change": 25},
+                    template="<p>{{ v }}{{ _next_change is defined }}</p>")
+    cfg, r, store = make_cfg(page(0, "a", 60)), FakeRenderer(), FrameStore(1)
+    await refresh_once(cfg, {"a": t}, r, store, 0)
+    assert r.html_calls == ["<p>xFalse</p>"]
+    assert store.get(0, 0).data == {"v": "x"}
+    assert not store.due(0, 24.9) and store.due(0, 25)
+    await refresh_once(cfg, {"a": t}, r, store, 20)
+    assert len(r.html_calls) == 1
+    await refresh_once(cfg, {"a": t}, r, store, 25)
+    assert len(r.html_calls) == 2
+
+
+async def test_next_change_does_not_count_as_changed_data(tmp_path):
+    stamps = iter([25, 85])
+    t = script_type(tmp_path, "a", lambda o, c: {"v": "x", "_next_change": next(stamps)},
+                    skip_unchanged=True)
+    cfg, r, store = make_cfg(page(0, "a", 60)), FakeRenderer(), FrameStore(1)
+    await refresh_once(cfg, {"a": t}, r, store, 0)
+    await refresh_once(cfg, {"a": t}, r, store, 25)
+    assert len(r.html_calls) == 1          # skipped: same data
+    assert store.due(0, 85) and not store.due(0, 84)
+
+
+async def test_next_change_is_dropped_by_the_next_result_without_it(tmp_path):
+    results = iter([{"v": "x", "_next_change": 25}, {"v": "y"}])
+    t = script_type(tmp_path, "a", lambda o, c: next(results))
+    cfg, r, store = make_cfg(page(0, "a", 60)), FakeRenderer(), FrameStore(1)
+    await refresh_once(cfg, {"a": t}, r, store, 0)
+    await refresh_once(cfg, {"a": t}, r, store, 25)
+    assert not store.due(0, 59)
+
+
+async def test_attention_is_kept_per_page(tmp_path):
+    flags = iter([True, False])
+    types = {"a": script_type(tmp_path, "a", lambda o, c: {"v": 1, "_attention": next(flags)},
+                              template="<p>{{ v }}{{ _attention is defined }}</p>"),
+             "b": script_type(tmp_path, "b", lambda o, c: {"v": 2})}
+    cfg, r, store = make_cfg(page(0, "a", 5), page(1, "b", 5)), FakeRenderer(), FrameStore(2)
+    await refresh_once(cfg, types, r, store, 0)
+    assert store.attention(0) is True and store.attention(1) is False
+    assert r.html_calls[0] == "<p>1False</p>"
+    await refresh_once(cfg, types, r, store, 5)
+    assert store.attention(0) is False
+
+
+async def test_attention_is_updated_on_skip_unchanged(tmp_path):
+    flags = iter([False, True])
+    t = script_type(tmp_path, "a", lambda o, c: {"v": 1, "_attention": next(flags)},
+                    skip_unchanged=True)
+    cfg, r, store = make_cfg(page(0, "a", 5)), FakeRenderer(), FrameStore(1)
+    await refresh_once(cfg, {"a": t}, r, store, 0)
+    await refresh_once(cfg, {"a": t}, r, store, 5)
+    assert len(r.html_calls) == 1 and store.attention(0) is True
+
+
+@pytest.mark.parametrize("extra,word", [
+    ({"_next_change": "soon"}, "_next_change"),
+    ({"_next_change": True}, "_next_change"),
+    ({"_next_change": float("nan")}, "_next_change"),
+    ({"_attention": 1}, "_attention"),
+    ({"_attention": "yes"}, "_attention"),
+])
+async def test_invalid_meta_values_are_ignored_and_logged(tmp_path, caplog, extra, word):
+    t = script_type(tmp_path, "a", lambda o, c: {"v": "x", **extra})
+    cfg, r, store = make_cfg(page(0, "a", 60)), FakeRenderer(), FrameStore(1)
+    with caplog.at_level(logging.WARNING):
+        await refresh_once(cfg, {"a": t}, r, store, 0)
+    assert store.last_error(0) is None and store.get(0, 0).data == {"v": "x"}
+    assert store.attention(0) is False and not store.due(0, 59)
+    assert word in caplog.text

@@ -1,0 +1,90 @@
+"""In-memory board of AI agent sessions and their last reported state.
+
+Fed by the ``agent`` push channel (see the ``glancebox-agent`` hook). Nothing is written to
+disk: after a restart every agent is asleep again.
+"""
+
+from __future__ import annotations
+
+import threading
+
+AGENTS = ("claude", "codex")
+STATES = ("working", "waiting", "done", "end")
+FILTERS = ("any", *AGENTS)
+SESSION_MAX_LEN = 64
+MAX_SESSIONS = 64  # beyond this, the session with the oldest message drops out
+WORKING_S = 600  # a session counts as working for this long after its last message
+WAITING_S = 1800
+DONE_S = 60
+KNOWN_S = 12 * 3600  # an agent that reported within this time counts as set up
+_LASTS = {"working": WORKING_S, "waiting": WAITING_S, "done": DONE_S}
+_RANK = {"waiting": 3, "working": 2, "done": 1}  # higher wins
+
+
+class AgentBoard:
+    """Latest state per (agent, session). The push endpoint writes on the event loop while page
+    ``fetch`` calls read from worker threads, so access is guarded by a lock."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        # (agent, session) -> (state, time); insertion order = order of the last message.
+        self._sessions: dict[tuple[str, str], tuple[str, float]] = {}
+        self._seen: dict[str, float] = {}  # agent -> time of its last message
+
+    def update(self, agent: object, session: object, state: object, now: float) -> bool:
+        """Record a message; False (and no effect) when a value is not allowed."""
+        if (agent not in AGENTS or state not in STATES or not isinstance(session, str)
+                or not 1 <= len(session) <= SESSION_MAX_LEN):
+            return False
+        key = (agent, session)
+        with self._lock:
+            self._seen[agent] = now
+            self._sessions.pop(key, None)
+            if state != "end":
+                self._sessions[key] = (state, now)
+                while len(self._sessions) > MAX_SESSIONS:
+                    del self._sessions[next(iter(self._sessions))]
+        return True
+
+    def state(self, filter: str, now: float) -> tuple[str, str | None]:
+        """(``waiting`` | ``working`` | ``done`` | ``sleeping``, agent that decides or None)."""
+        _check_filter(filter)
+        with self._lock:
+            return self._state(filter, now)
+
+    def known(self, filter: str, now: float) -> bool:
+        """True when this agent (any agent for ``any``) reported within ``KNOWN_S``."""
+        _check_filter(filter)
+        with self._lock:
+            return any(now - at < KNOWN_S for agent, at in self._seen.items()
+                       if filter in ("any", agent))
+
+    def next_change(self, filter: str, now: float) -> float | None:
+        """When ``state(filter)`` changes without a new message, or None if it never does."""
+        _check_filter(filter)
+        with self._lock:
+            current = self._state(filter, now)
+            ends = sorted({at + _LASTS[state] for (agent, _), (state, at)
+                           in self._sessions.items()
+                           if filter in ("any", agent) and at + _LASTS[state] > now})
+            for end in ends:
+                if self._state(filter, end) != current:
+                    return end
+            return None
+
+    def _state(self, filter: str, now: float) -> tuple[str, str | None]:
+        best: tuple[int, float, str, str] | None = None
+        for (agent, _), (state, at) in self._sessions.items():
+            if filter not in ("any", agent) or now - at >= _LASTS[state]:
+                continue
+            candidate = (_RANK[state], at, state, agent)
+            if best is None or candidate[:2] > best[:2]:
+                best = candidate
+        if best is None:
+            return "sleeping", None
+        return best[2], best[3]
+
+
+def _check_filter(filter: str) -> None:
+    if filter not in FILTERS:
+        raise ValueError(f"agent filter must be one of {', '.join(FILTERS)}, got {filter!r}")
