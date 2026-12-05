@@ -22,9 +22,10 @@
 .wx-flake{animation:wx-snow 2s linear infinite;}
 .wx-flake.d2{animation-delay:-.66s}.wx-flake.d3{animation-delay:-1.33s}
 @keyframes wx-snow{0%{transform:translate(0,0);opacity:0}15%{opacity:1}50%{transform:translate(3px,6px)}100%{transform:translate(-1px,12px);opacity:1}}
-/* the bolt flickers twice, each step a quarter second (no faster than twice per second) */
+/* the bolt flickers twice, each dark step a quarter second (no faster than twice per second);
+   it starts lit, so the still shows the full bolt */
 .wx-bolt{animation:wx-flash 2s steps(1) infinite;}
-@keyframes wx-flash{0%{opacity:.25}48%{opacity:1}60.5%{opacity:.25}73%{opacity:1}85.5%{opacity:.25}}
+@keyframes wx-flash{0%,60.5%,85.5%,100%{opacity:1}48%,73%{opacity:.25}}
 .wx-star{animation:wx-twinkle 2s ease-in-out infinite;}
 .wx-star.s2{animation-delay:-.7s}.wx-star.s3{animation-delay:-1.3s}
 @keyframes wx-twinkle{0%,100%{opacity:1}50%{opacity:.15}}
