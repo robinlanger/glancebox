@@ -537,3 +537,81 @@ async def test_invalid_meta_values_are_ignored_and_logged(tmp_path, caplog, extr
     assert store.last_error(0) is None and store.get(0, 0).data == {"v": "x"}
     assert store.attention(0) is False and not store.due(0, 59)
     assert word in caplog.text
+
+
+async def test_attention_waits_for_the_new_picture(tmp_path):
+    # While the page renders, the frame endpoint must not put the old picture in front.
+    store = FrameStore(1)
+    seen = []
+
+    class Watching(FakeRenderer):
+        async def render_html(self, html, timeout_s=10):
+            seen.append(store.attention(0))
+            return await super().render_html(html, timeout_s)
+
+    flags = iter([False, True])
+    t = script_type(tmp_path, "a", lambda o, c: {"v": "x", "_attention": next(flags)})
+    cfg = make_cfg(page(0, "a", 5))
+    await refresh_once(cfg, {"a": t}, Watching(), store, 0)
+    await refresh_once(cfg, {"a": t}, Watching(), store, 5)
+    assert seen == [False, False] and store.attention(0) is True
+
+
+async def test_failed_render_sets_neither_attention_nor_next_change(tmp_path):
+    t = script_type(tmp_path, "a", lambda o, c: {"v": "boom", "_attention": True,
+                                                  "_next_change": 25})
+    cfg, store = make_cfg(page(0, "a", 60)), FrameStore(1)
+    await refresh_once(cfg, {"a": t}, FakeRenderer(fail_html={"boom"}), store, 0)
+    assert store.last_error(0) is not None
+    assert store.attention(0) is False
+    assert not store.due(0, 25)  # retried on the normal refresh only
+
+
+async def test_failed_fetch_clears_attention(tmp_path):
+    results = iter([{"v": "x", "_attention": True}, ValueError("down")])
+
+    def fetch(o, c):
+        r = next(results)
+        if isinstance(r, Exception):
+            raise r
+        return r
+
+    t = script_type(tmp_path, "a", fetch)
+    cfg, store = make_cfg(page(0, "a", 5)), FrameStore(1)
+    await refresh_once(cfg, {"a": t}, FakeRenderer(), store, 0)
+    assert store.attention(0) is True
+    await refresh_once(cfg, {"a": t}, FakeRenderer(), store, 5)
+    assert store.attention(0) is False
+
+
+async def test_failed_render_clears_attention_of_an_earlier_result(tmp_path):
+    values = iter(["ok", "boom"])
+    t = script_type(tmp_path, "a", lambda o, c: {"v": next(values), "_attention": True})
+    cfg, store = make_cfg(page(0, "a", 5)), FrameStore(1)
+    r = FakeRenderer(fail_html={"boom"})
+    await refresh_once(cfg, {"a": t}, r, store, 0)
+    assert store.attention(0) is True
+    await refresh_once(cfg, {"a": t}, r, store, 5)
+    assert store.attention(0) is False
+
+
+@pytest.mark.parametrize("ahead", [-5, 0, 0.5])
+async def test_next_change_not_in_the_future_does_not_render_every_second(tmp_path, caplog,
+                                                                         ahead):
+    t = script_type(tmp_path, "a",
+                    lambda o, c: {"v": "x", "_next_change": c.now.timestamp() + ahead})
+    cfg, r, store = make_cfg(page(0, "a", 60)), FakeRenderer(), FrameStore(1)
+    with caplog.at_level(logging.WARNING):
+        for now in range(30):  # the worker runs every second
+            await refresh_once(cfg, {"a": t}, r, store, now)
+    assert len(r.html_calls) == 1
+    await refresh_once(cfg, {"a": t}, r, store, 60)  # normal refresh still works
+    assert len(r.html_calls) == 2
+    assert caplog.text.count("_next_change") == 1  # warned once, not per render
+
+
+async def test_next_change_1_s_ahead_is_kept(tmp_path):
+    t = script_type(tmp_path, "a", lambda o, c: {"v": "x", "_next_change": c.now.timestamp() + 1})
+    cfg, r, store = make_cfg(page(0, "a", 60)), FakeRenderer(), FrameStore(1)
+    await refresh_once(cfg, {"a": t}, r, store, 0)
+    assert store.due(0, 1)

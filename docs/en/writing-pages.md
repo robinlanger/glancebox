@@ -38,8 +38,10 @@ def fetch(options: dict, ctx) -> dict:
 
 Two keys in the result of `fetch` are for the server, not for the template. Both are optional:
 
-- `"_next_change": <Unix time>`: your data will change at this moment even without new input, for example when a state runs out. The server renders the page again then at the latest, even if `refresh` has not passed yet. Leave it out when there is no such moment.
+- `"_next_change": <Unix time>`: your data will change at this moment even without new input, for example when a state runs out. The server renders the page again then at the latest, even if `refresh` has not passed yet. The time must lie at least one second in the future; an earlier one is ignored with a warning in the log, and the page renders on its normal `refresh`. Leave it out when there is no such moment.
 - `"_attention": True`: your page asks to be shown now. A page entry with [`takeover: true`](configuration.md#options-every-page-has) is then shown in place of the page whose turn it is, until a later result says `False` or leaves the key out. Without `takeover` it changes nothing.
+
+Both keys take effect only once the picture of the same result is ready. If `fetch` or the rendering fails, the page no longer asks to be shown, and the server tries again on the normal `refresh`.
 
 A value of the wrong type (a text instead of a number, a number instead of `True`/`False`) is ignored with a warning in the log.
 

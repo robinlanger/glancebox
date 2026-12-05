@@ -42,6 +42,10 @@ NEXT_CHANGE_KEY = "_next_change"
 ATTENTION_KEY = "_attention"
 META_KEYS = (ANIM_KEY, NEXT_CHANGE_KEY, ATTENTION_KEY)  # never part of the template data
 WAKE_MIN_S = 2  # a push renders the same page again at most this often
+# A NEXT_CHANGE_KEY must lie at least this far after the fetch, else it is ignored: a time in
+# the past would make the page due on every pass of the worker (every second).
+NEXT_CHANGE_MIN_S = 1
+NEXT_CHANGE_WARN_S = 3600  # at most one warning per page this often about such a time
 
 
 @dataclass(frozen=True)
@@ -78,6 +82,7 @@ class FrameStore:
         self._wake_due: dict[int, float] = {}  # page -> pending wake: render from this time
         self._next_change: dict[int, float] = {}  # page -> its fetch()'s NEXT_CHANGE_KEY
         self._attention: dict[int, bool] = {}  # page -> its fetch()'s ATTENTION_KEY
+        self._soon_warned: dict[int, float] = {}  # page -> last warning about NEXT_CHANGE_KEY
 
     def _make_frame(self, jpeg: bytes, now: float) -> Frame:
         etag = hashlib.sha1(jpeg).hexdigest()[:16] + self._nonce
@@ -147,6 +152,14 @@ class FrameStore:
             self._next_change.pop(index, None)
         else:
             self._next_change[index] = at
+
+    def warn_next_change_too_soon(self, index: int, at: float, now: float,
+                                  label: str) -> None:
+        last = self._soon_warned.get(index)
+        if last is None or now - last >= NEXT_CHANGE_WARN_S:
+            self._soon_warned[index] = now
+            log.warning("%s: %s ignored: %.1f s from now, must be at least %s s in the future",
+                        label, NEXT_CHANGE_KEY, at - now, NEXT_CHANGE_MIN_S)
 
     def set_attention(self, index: int, value: bool) -> None:
         self._attention[index] = value
@@ -270,6 +283,9 @@ async def refresh_once(cfg: AppConfig, types: dict[str, PageType], renderer,
             continue
         store.take_due(page.index)
         label = f"pages[{page.index}] ({page.type})"
+        # NEXT_CHANGE_KEY and ATTENTION_KEY take effect only together with the new picture.
+        next_change = None
+        attention = False
         try:
             ptype = types.get(page.type)
             if ptype is None:
@@ -283,13 +299,17 @@ async def refresh_once(cfg: AppConfig, types: dict[str, PageType], renderer,
                 raw = await fetch_page_data(page, ptype, cfg, now, inbox)
                 data = {k: v for k, v in raw.items() if k not in META_KEYS}
                 anim = _encode_anim(raw.get(ANIM_KEY), label)
-                store.set_next_change(page.index,
-                                      _next_change(raw.get(NEXT_CHANGE_KEY), label))
-                store.set_attention(page.index, _attention(raw.get(ATTENTION_KEY), label))
+                next_change = _next_change(raw.get(NEXT_CHANGE_KEY), label)
+                if next_change is not None and next_change < now + NEXT_CHANGE_MIN_S:
+                    store.warn_next_change_too_soon(page.index, next_change, now, label)
+                    next_change = None
+                attention = _attention(raw.get(ATTENTION_KEY), label)
                 old = store.get(page.index, now)
                 if (ptype.skip_unchanged and old is not None and old.data == data
                         and store.can_reuse(page.index, old, cfg.animations, now)):
                     store.put(page.index, old.jpeg, now, anim=anim, data=data, loops=old.loops)
+                    store.set_next_change(page.index, next_change)
+                    store.set_attention(page.index, attention)
                     store.mark_attempt(page.index, now, None)
                     continue
                 jpeg, loops = await render_data(ptype, data, renderer, cfg.animations, label)
@@ -299,10 +319,14 @@ async def refresh_once(cfg: AppConfig, types: dict[str, PageType], renderer,
             # One record: the short error, then the traceback, both without URL secrets.
             log.warning("%s: refresh failed: %s\n%s", label, error,
                         redact_urls(traceback.format_exc()).rstrip())
+            # No new picture: no takeover for the old one; the next try is the normal refresh.
+            store.set_attention(page.index, False)
             store.mark_attempt(page.index, now, error)
             continue
         loops = store.admit_loops(page.index, loops, now, label)
         store.put(page.index, jpeg, now, anim=anim, data=data, loops=loops)
+        store.set_next_change(page.index, next_change)
+        store.set_attention(page.index, attention)
         store.mark_attempt(page.index, now, None)
 
 

@@ -38,8 +38,10 @@ def fetch(options: dict, ctx) -> dict:
 
 Zwei Schlüssel im Ergebnis von `fetch` sind für den Server, nicht für das Template. Beide sind optional:
 
-- `"_next_change": <Unix-Zeit>`: Deine Daten ändern sich zu diesem Zeitpunkt auch ohne neue Eingabe, zum Beispiel wenn ein Zustand abläuft. Der Server rendert die Seite dann spätestens neu, auch wenn `refresh` noch nicht um ist. Lass den Schlüssel weg, wenn es keinen solchen Zeitpunkt gibt.
+- `"_next_change": <Unix-Zeit>`: Deine Daten ändern sich zu diesem Zeitpunkt auch ohne neue Eingabe, zum Beispiel wenn ein Zustand abläuft. Der Server rendert die Seite dann spätestens neu, auch wenn `refresh` noch nicht um ist. Der Zeitpunkt muss mindestens eine Sekunde in der Zukunft liegen; ein früherer wird mit einer Warnung im Log übergangen, und die Seite rendert nach ihrem normalen `refresh`. Lass den Schlüssel weg, wenn es keinen solchen Zeitpunkt gibt.
 - `"_attention": True`: Deine Seite bittet darum, jetzt gezeigt zu werden. Ein Seiteneintrag mit [`takeover: true`](configuration.md#optionen-die-jede-seite-hat) wird dann anstelle der Seite gezeigt, die dran wäre, bis ein späteres Ergebnis `False` sagt oder den Schlüssel weglässt. Ohne `takeover` ändert es nichts.
+
+Beide Schlüssel wirken erst, wenn das Bild zum selben Ergebnis fertig ist. Schlägt `fetch` oder das Rendern fehl, bittet die Seite nicht mehr darum, gezeigt zu werden, und der Server versucht es beim normalen `refresh` erneut.
 
 Ein Wert vom falschen Typ (ein Text statt einer Zahl, eine Zahl statt `True`/`False`) wird mit einer Warnung im Log übergangen.
 
