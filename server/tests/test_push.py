@@ -248,7 +248,8 @@ async def test_refresh_once_forwards_inbox(tmp_path):
                  template_path=tmp_path / "template.html")
     inbox = PushInbox()
     inbox.put("claude", {"a": "pushed"}, 1.0)
-    cfg = AppConfig(30, "Europe/Berlin", "de", (PageConfig(0, "ai", {}, 30, 30),), ())
+    cfg = AppConfig(30, "Europe/Berlin", "de", (PageConfig(0, "ai", {}, 30, 30),), (),
+                    animations=False)  # CapturingRenderer has no render_html_loops
     r, store = CapturingRenderer(), FrameStore(1)
     await refresh_once(cfg, {"ai": t}, r, store, NOW, inbox)
     assert r.html == ["<p>pushed</p>"]

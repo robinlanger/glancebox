@@ -7,6 +7,7 @@ import contextlib
 import json
 import logging
 import os
+import re
 import secrets
 import time
 from collections.abc import Callable
@@ -28,6 +29,7 @@ from .schedule import clamp_next_in, select
 log = logging.getLogger(__name__)
 
 ERROR_NEXT_IN = 10
+LOOP_DIGEST_RE = re.compile(r"[0-9a-f]{16}")  # Loops.hash
 _env = jinja2.Environment(loader=jinja2.FileSystemLoader(str(TEMPLATES_DIR)), autoescape=True)
 
 
@@ -202,6 +204,8 @@ def create_app(cfg: AppConfig, store: FrameStore, clock: Callable[[], float] = t
                    "X-Local-Time": datetime.fromtimestamp(clock(), tz).strftime("%H:%M:%S")}
         if frame.anim is not None:
             headers["X-Anim"] = frame.anim
+        if frame.loops is not None:
+            headers["X-Loop"] = frame.loops.header
         if _etag_matches(request.headers.get("if-none-match"), frame.etag):
             return Response(status_code=304, headers=headers)
         return Response(frame.jpeg, media_type="image/jpeg", headers=headers)
@@ -225,6 +229,15 @@ def create_app(cfg: AppConfig, store: FrameStore, clock: Callable[[], float] = t
 
     if ui:
         _add_overview(app, cfg, store, clock)
+
+    @app.get("/api/v1/loop/{digest}")
+    def loop(digest: str) -> Response:
+        # No authentication, like the frame: the blob holds only what the frame shows.
+        blob = store.loop_blob(digest) if LOOP_DIGEST_RE.fullmatch(digest) else None
+        if blob is None:
+            raise HTTPException(404)
+        return Response(blob, media_type="application/octet-stream",
+                        headers={"Cache-Control": "no-store"})
 
     @app.post("/api/v1/push/{channel}", status_code=204)
     async def push(channel: str, request: Request) -> Response:

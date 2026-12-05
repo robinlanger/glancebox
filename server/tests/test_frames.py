@@ -25,6 +25,9 @@ class FakeRenderer:
                 raise RuntimeError("boom")
         return b"jpeg:" + html.encode()
 
+    async def render_html_loops(self, html, timeout_s=10, label=""):
+        return await self.render_html(html, timeout_s), None
+
     async def render_url(self, url, wait_ms, wait_for, timeout_s):
         self.url_calls.append(url)
         return b"url:" + url.encode()
@@ -297,3 +300,89 @@ async def test_unchanged_data_still_renders_without_the_hook(tmp_path):
     await refresh_once(cfg, {"a": t}, r, store, 0)
     await refresh_once(cfg, {"a": t}, r, store, 5)
     assert len(r.html_calls) == 2
+
+
+def make_loops(seed: int = 0):
+    """A real Loops for one 8x8 region with two frames; the seed changes the pixels."""
+    from glancebox import loops
+
+    region = loops.Region(0, 0, 8, 8, 2, 100, 4, 1, "")
+    frames = tuple(Image.new("RGB", (8, 8), ((seed * 7 + i * 90) % 256, seed % 256, 40))
+                   for i in range(2))
+    return loops.build([loops.Capture(region, frames)])
+
+
+class LoopRenderer(FakeRenderer):
+    """Fake renderer that also captures loops; a new Loops per call unless fixed."""
+
+    def __init__(self, fixed=None):
+        super().__init__()
+        self.loop_calls = 0
+        self.fixed = fixed
+
+    async def render_html_loops(self, html, timeout_s=10, label=""):
+        self.loop_calls += 1
+        jpeg = await self.render_html(html, timeout_s)
+        return jpeg, self.fixed if self.fixed is not None else make_loops(self.loop_calls)
+
+
+def test_put_with_loops_changes_etag_and_serves_blob():
+    lp = make_loops()
+    store = FrameStore(2)
+    store.put(0, b"jpeg", 0)
+    plain = store.get(0, 0).etag
+    store.put(1, b"jpeg", 0, loops=lp)
+    frame = store.get(1, 0)
+    assert frame.loops is lp
+    assert frame.etag == plain + lp.hash[:8]
+    assert store.loop_blob(lp.hash) == lp.blob
+
+
+def test_loop_blob_unknown_is_none():
+    store = FrameStore(1)
+    assert store.loop_blob("0123456789abcdef") is None
+    store.put(0, b"jpeg", 0, loops=make_loops())
+    assert store.loop_blob("0123456789abcdef") is None
+
+
+async def test_refresh_stores_loops_and_keeps_them_on_skip_unchanged(tmp_path):
+    values = iter(["x", "x", "y"])
+    t = script_type(tmp_path, "a", lambda o, c: {"v": next(values)}, skip_unchanged=True)
+    cfg, r, store = make_cfg(page(0, "a", 5)), LoopRenderer(), FrameStore(1)
+    await refresh_once(cfg, {"a": t}, r, store, 0)
+    first = store.get(0, 0)
+    assert first.loops is not None and r.loop_calls == 1
+    await refresh_once(cfg, {"a": t}, r, store, 5)
+    second = store.get(0, 5)
+    assert r.loop_calls == 1 and second.loops is first.loops and second.etag == first.etag
+    await refresh_once(cfg, {"a": t}, r, store, 10)
+    assert r.loop_calls == 2 and store.get(0, 10).loops.hash != first.loops.hash
+
+
+async def test_refresh_without_animations_never_calls_render_html_loops(tmp_path):
+    t = script_type(tmp_path, "a", lambda o, c: {"v": "x"})
+    cfg = dataclasses.replace(make_cfg(page(0, "a", 5)), animations=False)
+    r, store = LoopRenderer(), FrameStore(1)
+    await refresh_once(cfg, {"a": t}, r, store, 0)
+    assert r.loop_calls == 0 and len(r.html_calls) == 1
+    assert store.get(0, 0).loops is None
+    # A renderer without render_html_loops still works when animations are off.
+    plain = FrameStore(1)
+    await refresh_once(cfg, {"a": t}, FakeRenderer(), plain, 0)
+    assert plain.get(0, 0).jpeg.startswith(b"jpeg:")
+
+
+async def test_guard_blocks_31st_new_loop_of_a_page(tmp_path, caplog):
+    counter = iter(range(1000))
+    t = script_type(tmp_path, "a", lambda o, c: {"v": next(counter)})
+    cfg, r, store = make_cfg(page(0, "a", 1)), LoopRenderer(), FrameStore(1)
+    for now in range(30):
+        await refresh_once(cfg, {"a": t}, r, store, now)
+        assert store.get(0, now).loops is not None
+    with caplog.at_level(logging.WARNING, logger="glancebox.frames"):
+        await refresh_once(cfg, {"a": t}, r, store, 30)
+        await refresh_once(cfg, {"a": t}, r, store, 31)
+    assert store.get(0, 31).loops is None
+    assert store.get(0, 31).jpeg.startswith(b"jpeg:") and store.last_error(0) is None
+    warnings = [rec for rec in caplog.records if "loop" in rec.getMessage()]
+    assert len(warnings) == 1 and "pages[0]" in warnings[0].getMessage()

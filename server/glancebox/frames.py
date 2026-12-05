@@ -20,6 +20,7 @@ from PIL import Image
 from .anim import Anim, encode
 from .config import AppConfig, PageConfig
 from .http import redact_urls
+from .loops import DAY, LoopGuard, Loops
 from .pages import PageContext, PageType
 from .push import PushInbox
 from .render import SIZE, font_face_css, serif_face_css
@@ -39,6 +40,7 @@ class Frame:
     rendered_at: float
     anim: str | None = None  # finished, checked X-Anim header value; not part of the ETag
     data: dict | None = None  # fetch() result without ANIM_KEY, for SKIP_UNCHANGED
+    loops: Loops | None = None  # animated regions, sent as X-Loop plus a blob
 
 
 def _static_error_jpeg() -> bytes:
@@ -58,14 +60,39 @@ class FrameStore:
         self._last_attempt: dict[int, float] = {}
         self._last_error: dict[int, str | None] = {}
         self.error_frame: Frame = self._make_frame(_static_error_jpeg(), 0.0)
+        self._loop_guard = LoopGuard()
+        self._guard_warned: dict[int, float] = {}  # page -> time of the last guard warning
 
     def _make_frame(self, jpeg: bytes, now: float) -> Frame:
         etag = hashlib.sha1(jpeg).hexdigest()[:16] + self._nonce
         return Frame(jpeg, etag, now)
 
     def put(self, index: int, jpeg: bytes, now: float, anim: str | None = None,
-            data: dict | None = None) -> None:
-        self._frames[index] = replace(self._make_frame(jpeg, now), anim=anim, data=data)
+            data: dict | None = None, loops: Loops | None = None) -> None:
+        frame = replace(self._make_frame(jpeg, now), anim=anim, data=data, loops=loops)
+        if loops is not None:
+            # New loops on the same still must still reach the device, so they change the ETag.
+            frame = replace(frame, etag=frame.etag + loops.hash[:8])
+        self._frames[index] = frame
+
+    def loop_blob(self, digest: str) -> bytes | None:
+        """The blob of a current frame's loops with this hash, else None."""
+        for frame in self._frames.values():
+            if frame.loops is not None and frame.loops.hash == digest:
+                return frame.loops.blob
+        return None
+
+    def admit_loops(self, index: int, loops: Loops | None, now: float,
+                    label: str) -> Loops | None:
+        """``loops`` unless the page made too many new blobs today (spares the device's flash)."""
+        if loops is None or self._loop_guard.allow(index, loops.hash, now):
+            return loops
+        last = self._guard_warned.get(index)
+        if last is None or now - last >= DAY:
+            self._guard_warned[index] = now
+            log.warning("%s: loops dropped: too many new animations today, showing the still",
+                        label)
+        return None
 
     def get(self, index: int, now: float) -> Frame | None:
         frame = self._frames.get(index)
@@ -122,13 +149,17 @@ async def fetch_page_data(page: PageConfig, ptype: PageType, cfg: AppConfig, now
         asyncio.to_thread(ptype.fetch, page.options, ctx), FETCH_TIMEOUT_S)
 
 
-async def render_data(ptype: PageType, data: dict, renderer) -> bytes:
+async def render_data(ptype: PageType, data: dict, renderer, animate: bool = False,
+                      label: str = "") -> tuple[bytes, Loops | None]:
+    """The JPEG and, when ``animate`` is set, the page's animated regions (else None)."""
     path = ptype.template_path
     if path is None or not path.is_file():
         raise FileNotFoundError(f"template not found: {path}")
     data = {k: v for k, v in data.items() if k != ANIM_KEY}
     html = _jinja_env([path.parent]).get_template(path.name).render(**data)
-    return await renderer.render_html(html)
+    if animate and ptype.kind != "url":
+        return await renderer.render_html_loops(html, label=label)
+    return await renderer.render_html(html), None
 
 
 async def render_page(page: PageConfig, ptype: PageType, cfg: AppConfig, renderer,
@@ -141,7 +172,7 @@ async def render_page(page: PageConfig, ptype: PageType, cfg: AppConfig, rendere
     if path is None or not path.is_file():
         raise FileNotFoundError(f"template not found: {path}")
     data = await fetch_page_data(page, ptype, cfg, now, inbox)
-    return await render_data(ptype, data, renderer)
+    return (await render_data(ptype, data, renderer))[0]
 
 
 def _encode_anim(value, label: str) -> str | None:
@@ -170,6 +201,7 @@ async def refresh_once(cfg: AppConfig, types: dict[str, PageType], renderer,
                 raise LookupError(f"unknown page type {page.type!r}")
             anim = None
             data = None
+            loops = None
             if ptype.kind == "url":
                 jpeg = await render_page(page, ptype, cfg, renderer, now, inbox)
             else:
@@ -178,10 +210,10 @@ async def refresh_once(cfg: AppConfig, types: dict[str, PageType], renderer,
                 anim = _encode_anim(raw.get(ANIM_KEY), label)
                 old = store.get(page.index, now)
                 if ptype.skip_unchanged and old is not None and old.data == data:
-                    store.put(page.index, old.jpeg, now, anim=anim, data=data)
+                    store.put(page.index, old.jpeg, now, anim=anim, data=data, loops=old.loops)
                     store.mark_attempt(page.index, now, None)
                     continue
-                jpeg = await render_data(ptype, data, renderer)
+                jpeg, loops = await render_data(ptype, data, renderer, cfg.animations, label)
         except Exception as e:  # noqa: BLE001 - any page may fail; logged with traceback below
             error = redact_urls(f"{type(e).__name__}: {e}")
             # One record: the short error, then the traceback, both without URL secrets.
@@ -189,7 +221,8 @@ async def refresh_once(cfg: AppConfig, types: dict[str, PageType], renderer,
                         redact_urls(traceback.format_exc()).rstrip())
             store.mark_attempt(page.index, now, error)
             continue
-        store.put(page.index, jpeg, now, anim=anim, data=data)
+        loops = store.admit_loops(page.index, loops, now, label)
+        store.put(page.index, jpeg, now, anim=anim, data=data, loops=loops)
         store.mark_attempt(page.index, now, None)
 
 

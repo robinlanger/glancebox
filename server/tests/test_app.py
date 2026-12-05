@@ -6,6 +6,7 @@ import subprocess
 import sys
 import time
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -435,3 +436,49 @@ def test_response_head_stays_below_the_device_limit():
     r = make_client(store)[0].get("/api/v1/frame")
     head = 17 + sum(len(k) + len(v) + 4 for k, v in r.headers.items()) + 2
     assert head + 60 <= 1024                                # 60: date and server from uvicorn
+
+
+def _loops():
+    from PIL import Image
+
+    from glancebox import loops
+
+    region = loops.Region(0, 0, 8, 8, 2, 100, 4, 1, "")
+    frames = tuple(Image.new("RGB", (8, 8), (i * 200, 30, 60)) for i in range(2))
+    return loops.build([loops.Capture(region, frames)])
+
+
+@pytest.fixture
+def client():
+    store = filled_store()
+    lp = _loops()
+    store.put(0, b"jpeg0", NOW - 1, loops=lp)
+    store.put(1, b"jpeg1", NOW - 1, loops=lp)
+    c, _ = make_client(store)
+    c.loops = lp
+    return c
+
+
+def test_frame_response_has_x_loop_on_200_and_304(client):
+    first = client.get("/api/v1/frame")
+    assert first.status_code == 200
+    assert first.headers["x-loop"] == client.loops.header
+    again = client.get("/api/v1/frame", headers={"If-None-Match": first.headers["etag"]})
+    assert again.status_code == 304
+    assert again.headers["x-loop"] == client.loops.header
+    plain, _ = make_client(filled_store())
+    assert "x-loop" not in plain.get("/api/v1/frame").headers
+
+
+def test_loop_endpoint_returns_blob_with_length(client):
+    r = client.get(f"/api/v1/loop/{client.loops.hash}")
+    assert r.status_code == 200
+    assert r.content == client.loops.blob
+    assert r.headers["content-type"] == "application/octet-stream"
+    assert r.headers["cache-control"] == "no-store"
+    assert r.headers["content-length"] == str(len(client.loops.blob))
+
+
+def test_loop_endpoint_404_for_unknown_and_malformed_digest(client):
+    for digest in ("0123456789abcdef", "zz", client.loops.hash + "0", "../x"):
+        assert client.get(f"/api/v1/loop/{digest}").status_code == 404, digest
