@@ -113,6 +113,8 @@ If a region breaks a rule, the server does not animate it, and the page shows it
 
 ### Example: a blinking dot
 
+It uses the `page.py` from the section above, which returns `title`.
+
 `template.html`:
 
 ```html
@@ -144,9 +146,9 @@ The loop is 1000 ms long with 2 frames per second, so it has 2 frames: dot on, d
 
 ### What the display does
 
-The first time a page with a new loop is shown, the display draws the still picture and then downloads the loop (up to about 160 kB). During this time the picture stands still, and the display's own web page does not answer for up to a few seconds. After that the display plays the loop from its flash memory. It keeps up to 8 loops; when there is no room, the one not used for the longest time is deleted. If a download fails, the display keeps the still picture and tries again after 30 seconds at the earliest.
+The first time a page with a new loop is shown, the display draws the still picture and then downloads the loop (up to about 160 kB). During this time the picture stands still, and the display's own web page does not answer, usually for one or two seconds, at most for about 20. After that the display plays the loop from its flash memory. It keeps up to 8 loops and at most 600 kB for the whole playlist; when there is no room, the one not used for the longest time is deleted. With more loops in the playlist it would download them again and again, so it writes at most 12 downloads per hour to its flash and shows still pictures beyond that. If a download fails, the display keeps the still picture and tries again after 30 seconds at the earliest; each further failure doubles the wait, up to 30 minutes.
 
-The device page `/status` shows the loops: `loop_active` (regions playing now), `loop_cache_files`, `fs_free` (free flash in bytes), `loop_fetch_fails`, `loop_last_fetch_ms`, and under `loops` the last loops with size, frames, drawing time (`draw_avg_us`, `draw_max_us`) and missed frames (`late`).
+The device page `/status` shows the loops: `loop_active` (regions playing now), `loop_cache_files`, `fs_free` (free flash in bytes), `loop_fetch_fails`, `loop_writes_hour` (downloads written to flash in the last hour, at most 12), `loop_last_fetch_ms`, and under `loops` the last loops with size, frames, drawing time (`draw_avg_us`, `draw_max_us`) and late frames (`late`: how often a frame came late and the next ones were skipped to keep the pace).
 
 Turn all loops off with `animations: false` in `config.yaml` (see [Configuration](configuration.md)). The display then shows only still pictures. `url` pages and the `energy` page get no loops; the moving arrows of the `energy` page work in a different way and have their own option `animate`. The preview in the server's web page shows the still picture.
 

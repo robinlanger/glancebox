@@ -113,6 +113,8 @@ Verstößt ein Bereich gegen eine Regel, animiert ihn der Server nicht, und die 
 
 ### Beispiel: ein blinkender Punkt
 
+Es nutzt die `page.py` aus dem Abschnitt oben, die `title` zurückgibt.
+
 `template.html`:
 
 ```html
@@ -144,9 +146,9 @@ Die Schleife ist 1000 ms lang mit 2 Bildern pro Sekunde, hat also 2 Bilder: Punk
 
 ### Was das Display macht
 
-Wird eine Seite mit einer neuen Schleife zum ersten Mal gezeigt, zeichnet das Display das Standbild und lädt danach die Schleife (bis etwa 160 kB). In dieser Zeit steht das Bild still, und die eigene Webseite des Displays antwortet bis zu einige Sekunden lang nicht. Danach spielt das Display die Schleife aus seinem Flash-Speicher ab. Es behält bis zu 8 Schleifen; ist kein Platz mehr, wird die am längsten nicht benutzte gelöscht. Schlägt das Laden fehl, bleibt das Standbild, und das Display versucht es frühestens nach 30 Sekunden wieder.
+Wird eine Seite mit einer neuen Schleife zum ersten Mal gezeigt, zeichnet das Display das Standbild und lädt danach die Schleife (bis etwa 160 kB). In dieser Zeit steht das Bild still, und die eigene Webseite des Displays antwortet nicht, meist ein bis zwei Sekunden lang, höchstens etwa 20. Danach spielt das Display die Schleife aus seinem Flash-Speicher ab. Es behält bis zu 8 Schleifen und höchstens 600 kB für die ganze Playlist; ist kein Platz mehr, wird die am längsten nicht benutzte gelöscht. Mit mehr Schleifen in der Playlist müsste es sie immer wieder laden, deshalb schreibt es höchstens 12 Downloads pro Stunde in seinen Flash und zeigt darüber hinaus Standbilder. Schlägt das Laden fehl, bleibt das Standbild, und das Display versucht es frühestens nach 30 Sekunden wieder; jeder weitere Fehlschlag verdoppelt die Wartezeit, bis zu 30 Minuten.
 
-Die Geräteseite `/status` zeigt die Schleifen: `loop_active` (Bereiche, die gerade laufen), `loop_cache_files`, `fs_free` (freier Flash in Bytes), `loop_fetch_fails`, `loop_last_fetch_ms` und unter `loops` die letzten Schleifen mit Größe, Bildern, Zeichenzeit (`draw_avg_us`, `draw_max_us`) und verpassten Bildern (`late`).
+Die Geräteseite `/status` zeigt die Schleifen: `loop_active` (Bereiche, die gerade laufen), `loop_cache_files`, `fs_free` (freier Flash in Bytes), `loop_fetch_fails`, `loop_writes_hour` (Downloads, die in der letzten Stunde in den Flash geschrieben wurden, höchstens 12), `loop_last_fetch_ms` und unter `loops` die letzten Schleifen mit Größe, Bildern, Zeichenzeit (`draw_avg_us`, `draw_max_us`) und verspäteten Bildern (`late`: wie oft ein Bild zu spät kam und die nächsten übersprungen wurden, damit das Tempo bleibt).
 
 Mit `animations: false` in der `config.yaml` schaltest du alle Schleifen ab (siehe [Konfiguration](configuration.md)). Das Display zeigt dann nur Standbilder. `url`-Seiten und die Seite `energy` bekommen keine Schleifen; die laufenden Pfeile der Seite `energy` arbeiten anders und haben ihre eigene Option `animate`. Die Vorschau auf der Webseite des Servers zeigt das Standbild.
 

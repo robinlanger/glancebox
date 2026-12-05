@@ -13,8 +13,9 @@ the new `pet` page shows a pixel owl. Update the server and the firmware: moveme
 0.10.0. Older firmware keeps showing every page as a still picture, without errors.
 
 The first time a page with a new animation is shown, the display downloads it (up to about
-160 kB). Meanwhile it shows the still picture, and the display's own web page does not answer for
-up to a few seconds. After that the loop plays from the display's flash memory.
+160 kB). Meanwhile it shows the still picture, and the display's own web page does not answer,
+usually for one or two seconds, at most for about 20. After that the loop plays from the
+display's flash memory.
 
 Checked with server tests, browser tests and firmware tests without a device. This
 implementation has not run on a real display yet: an earlier throwaway prototype of the same idea
@@ -33,19 +34,23 @@ for this release.
   data at `GET /api/v1/loop/<hash>`, without a login like the frame itself. Same content always
   has the same hash, also after a restart. A page that makes more than 30 different loops in
   24 hours gets only still pictures until the day is over, to spare the display's flash memory.
-- Firmware: plays the loops. It keeps up to 8 of them in flash (at most 600 kB, the one not used
-  for the longest time goes first), checks length and checksum before a download is used, and
-  tries a failed download again after 30 seconds at the earliest. Any failure leaves the still
-  picture. The loop stops on a page change, the status screen and during a firmware update.
+- Firmware: plays the loops. It keeps up to 8 of them in flash (at most 600 kB for the whole
+  playlist, the one not used for the longest time goes first) and checks length and checksum
+  before a download is used. It writes at most 12 downloads per hour to flash; a playlist with
+  more loops than fit shows still pictures beyond that. A failed download is tried again after
+  30 seconds at the earliest, and each further failure doubles the wait, up to 30 minutes. Any
+  failure leaves the still picture. The loop stops on a page change, the status screen and
+  during a firmware update.
 - New page `pet`: a pixel owl that types while Claude Code works and sleeps when it is quiet.
   Options `state` (`auto`, `working`, `sleeping`), `scale` (3 to 6) and `lang`. `auto` needs the
   Claude usage hook of the `ai` page and a `push_key`. See [pet](docs/en/templates/pet.md).
 - New option `animations` in `config.yaml` (default `true`). `false` turns all loops off; the
   display then shows only still pictures. The moving arrows of the `energy` page are a separate
   mechanism and keep their own option `animate`.
-- `/status` on the device: `loop_active`, `loop_fetch_fails`, `loop_last_fetch_ms`, `fs_free`,
-  `loop_cache_files` and `loops`, a list of the last loops with size, frames, drawing time
-  (`draw_avg_us`, `draw_max_us`), missed frames (`late`), run time and download time.
+- `/status` on the device: `loop_active`, `loop_fetch_fails`, `loop_writes_hour`,
+  `loop_last_fetch_ms`, `fs_free`, `loop_cache_files` and `loops`, a list of the last loops with
+  size, frames, drawing time (`draw_avg_us`, `draw_max_us`), late frames (`late`, played late or
+  skipped), run time and download time.
 - `tools/loop_sim.py` renders the sample pages as animated PNGs, the way the display would play
   them.
 
