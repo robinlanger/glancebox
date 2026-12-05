@@ -147,6 +147,8 @@ SAMPLES: dict[str, tuple[str, dict, dict]] = {
     # pet: data from the page's fetch() with a fixed state, so no push is needed.
     "pet": ("pet", {"state": "working", "lang": "en"}, {}),
     "pet-sleeping": ("pet", {"state": "sleeping", "lang": "en"}, {}),
+    "pet-waiting": ("pet", {"state": "waiting", "lang": "en"}, {}),
+    "pet-done": ("pet", {"state": "done", "lang": "en"}, {}),
 }
 ENERGY_CLOCK = "14:32"
 

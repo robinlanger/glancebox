@@ -181,3 +181,35 @@ def test_board_is_thread_safe():
     for t in threads:
         t.join()
     assert b.state("any", T + 500) == ("working", "claude")
+
+
+def test_since_is_none_while_sleeping():
+    assert AgentBoard().since("any", T) is None
+    b = board(("claude", "s", "done", T))
+    assert b.since("claude", T + DONE_S) is None
+    assert b.since("codex", T) is None
+
+
+def test_since_keeps_the_start_over_repeated_messages_of_the_same_state():
+    b = board(("claude", "s", "waiting", T), ("claude", "s", "waiting", T + 100))
+    assert b.since("claude", T + 200) == T
+    # a new state starts anew
+    b.update("claude", "s", "working", T + 300)
+    b.update("claude", "s", "waiting", T + 310)
+    assert b.since("claude", T + 320) == T + 310
+
+
+def test_since_starts_anew_after_the_state_ran_out():
+    b = board(("claude", "s", "done", T), ("claude", "s", "done", T + DONE_S))
+    assert b.since("claude", T + DONE_S + 1) == T + DONE_S
+    b = board(("claude", "s", "done", T), ("claude", "s", "done", T + DONE_S - 1))
+    assert b.since("claude", T + DONE_S) == T
+
+
+def test_since_follows_the_deciding_session():
+    b = board(("claude", "a", "working", T), ("codex", "b", "waiting", T + 50))
+    assert b.since("any", T + 60) == T + 50
+    assert b.since("claude", T + 60) == T
+    b.update("claude", "c", "waiting", T + 70)  # newest waiting session decides
+    assert b.state("any", T + 80) == ("waiting", "claude")
+    assert b.since("any", T + 80) == T + 70

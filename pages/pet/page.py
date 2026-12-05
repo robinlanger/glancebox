@@ -1,15 +1,21 @@
-"""Pet page: a pixel owl that shows whether Claude Code is working or asleep.
+"""Pet page: a pixel owl that shows what Claude Code or Codex is doing.
 
-State `auto`: "working" while the last push on the claude channel (from the Claude usage hook
-or status-line script of the `ai` page) is younger than ACTIVE_S, else "sleeping". This is
-crude: the hook reports after answers and tool calls, so the owl may type on for up to
-ACTIVE_S after Claude stops. Option `state` fixes one of the two, `scale` is the size of one
-owl pixel on the screen (3..6). The frames are drawn here with Pillow as one sprite sheet of
-GRID x GRID pixels each; the template steps through it with a CSS animation, which the server
-captures as a loop for the device and stores at GRID x GRID (data-scale).
+State `auto`: once the `glancebox-agent` hook has reported for the agent of option `agent`
+(any, claude or codex; ctx.agents.known), the server's agent board decides: working, waiting
+("needs you"), done or sleeping. Without that hook the old rule holds for any/claude: "working"
+while the last push on the claude channel (Claude usage hook or status-line script of the `ai`
+page) is younger than ACTIVE_S, else "sleeping"; codex then always sleeps. Option `state`
+fixes one of the four, `scale` is the size of one owl pixel on the screen (3..6).
 
-The "waiting" drawing (Claude needs you) has no event to come from yet; it is kept for later
-and reachable only through sheet("waiting").
+In auto the page asks for attention (the server's `takeover`) while the agent waits, for at
+most ATTENTION_S["waiting"] in a row, and during the first ATTENTION_S["done"] of "done";
+both are counted from when the deciding session entered its state (AgentBoard.since).
+`_next_change` is the earliest of the board's next change, the end of attention and the end
+of the old rule's ACTIVE_S, so the server re-renders right then.
+
+The frames are drawn here with Pillow as one sprite sheet of GRID x GRID pixels each; the
+template steps through it with a CSS animation, which the server captures as a loop for the
+device and stores at GRID x GRID (data-scale).
 """
 
 import base64
@@ -22,24 +28,32 @@ GRID = 32
 FPS = 6
 ACTIVE_S = 180
 CHANNEL = "claude"
-OPTION_STATES = ("auto", "working", "sleeping")
+STATES = ("working", "waiting", "done", "sleeping")
+OPTION_STATES = ("auto", *STATES)
+AGENTS = ("any", "claude", "codex")
+NAMES = {"claude": "Claude", "codex": "Codex"}
+ATTENTION_S = {"waiting": 300, "done": 20}  # how long a state asks for attention
 MIN_SCALE, MAX_SCALE, DEFAULT_SCALE = 3, 6, 4
 LANGS = ("de", "en")
 # duration, refresh and time_format are taken out by the server before validate() runs.
-KEYS = ("state", "scale", "lang")
+# takeover is a reserved key the server handles itself; the page only reports _attention.
+KEYS = ("state", "agent", "scale", "lang")
 
 # auto needs a fresh look at the push inbox: re-render every 30 s unless refresh says
 # otherwise, but only send a new picture when the state changes.
 DEFAULT_REFRESH = 30
 SKIP_UNCHANGED = True
-# Only the time of a push matters, so no field of it is kept.
-PUSH_KEYS = {CHANNEL: ()}
+# Only the time of a claude push matters, so no field of it is kept. The agent channel is
+# read by the server into ctx.agents; listing it here opens it and wakes this page.
+PUSH_KEYS = {CHANNEL: (), "agent": ("agent", "session", "state")}
+# While shown, the device asks every 3 s, so a new state shows up within seconds.
+LIVE_POLL = 3
 
 TEXT = {
-    "de": {"working": "Claude arbeitet", "sleeping": "Claude schläft",
-           "waiting": "Claude braucht dich"},
-    "en": {"working": "Claude is working", "sleeping": "Claude is asleep",
-           "waiting": "Claude needs you"},
+    "de": {"working": "{} arbeitet", "waiting": "{} braucht dich", "done": "{} ist fertig",
+           "sleeping": "{} schläft"},
+    "en": {"working": "{} is working", "waiting": "{} needs you", "done": "{} is done",
+           "sleeping": "{} is asleep"},
 }
 
 K = (34, 24, 30)        # outline
@@ -54,6 +68,7 @@ LID_D = (78, 86, 104)
 GLOW = (96, 208, 255)
 Z = (152, 160, 174)
 ALERT = (255, 96, 80)
+CHECK = (48, 209, 88)  # the page's green
 
 
 def _owl(d, dy=0, eyes="open", gaze=0, wing_l=0, wing_r=0, glow=False, raised=None):
@@ -78,6 +93,9 @@ def _owl(d, dy=0, eyes="open", gaze=0, wing_l=0, wing_r=0, glow=False, raised=No
         if eyes == "closed":
             d.ellipse(box, fill=BODY, outline=K)
             d.arc([cx - 3, 10 + dy, cx + 3, 15 + dy], 20, 160, fill=K)
+        elif eyes == "happy":  # content: eyes curved up like a smile
+            d.ellipse(box, fill=BODY, outline=K)
+            d.arc([cx - 3, 12 + dy, cx + 3, 17 + dy], 200, 340, fill=K)
         else:
             d.ellipse(box, fill=(214, 240, 255) if glow else WHITE, outline=K)
             px = cx + gaze
@@ -159,11 +177,31 @@ def _waiting():
     return frames
 
 
-_DRAW = {"working": _working, "sleeping": _sleeping, "waiting": _waiting}
+def _done():
+    frames = []
+    # 2 s at 6 fps: the owl rests with happy eyes and takes one slow breath (frames 2..5)
+    # beside a green check mark; at the end of the cycle the mark is drawn anew stroke by
+    # stroke (frames 8..11). Frame 0 shows the whole mark, as the still picture should.
+    # The check sits in the free corner right of the ear tuft, two pixels thick.
+    check = [(25, 4), (26, 5), (27, 6), (28, 5), (29, 4), (30, 3), (31, 2), (31, 1)]
+    for i in range(12):
+        def draw(d, i=i):
+            dy = 1 if 2 <= i < 6 else 0
+            _owl(d, dy=dy, eyes="happy", wing_l=1, wing_r=1)
+            d.line([13, 30, 14, 30], fill=BEAK)
+            d.line([17, 30, 18, 30], fill=BEAK)
+            shown = check if i < 8 else check[:2 * (i - 8)]
+            for x, y in shown:
+                d.rectangle([x, y - 1, x, y], fill=CHECK)
+        frames.append(_frame(draw))
+    return frames
+
+
+_DRAW = {"working": _working, "sleeping": _sleeping, "waiting": _waiting, "done": _done}
 
 
 def frames(state: str) -> list[Image.Image]:
-    """The GRID x GRID frames of `state` ("working", "sleeping" or "waiting")."""
+    """The GRID x GRID frames of `state` (one of STATES)."""
     return _DRAW[state]()
 
 
@@ -189,18 +227,47 @@ def validate(options: dict) -> None:
     if isinstance(scale, bool) or not isinstance(scale, int) or not (
             MIN_SCALE <= scale <= MAX_SCALE):
         raise ValueError(f"scale must be a whole number from {MIN_SCALE} to {MAX_SCALE}")
+    if options.get("agent", "any") not in AGENTS:
+        raise ValueError(f"agent must be one of: {', '.join(AGENTS)}")
     if options.get("lang", "de") not in LANGS:
         raise ValueError("lang must be 'de' or 'en'")
+
+
+def auto_state(agent: str, ctx) -> tuple[str, str | None, bool, float | None]:
+    """(state, deciding agent or None, attention, next change or None) for state `auto`."""
+    now = ctx.now.timestamp()
+    board = ctx.agents
+    if board.known(agent, now):
+        state, who = board.state(agent, now)
+        changes = [board.next_change(agent, now)]
+        attention = False
+        if state in ATTENTION_S:
+            until = board.since(agent, now) + ATTENTION_S[state]
+            attention = now < until
+            changes.append(until)
+        future = [t for t in changes if t is not None and t > now]
+        return state, who, attention, min(future, default=None)
+    if agent == "codex":
+        return "sleeping", None, False, None
+    pushed = ctx.pushed(CHANNEL)
+    if pushed is not None and now - pushed.received_at < ACTIVE_S:
+        return "working", "claude", False, pushed.received_at + ACTIVE_S
+    return "sleeping", None, False, None
 
 
 def fetch(options: dict, ctx) -> dict:
     lang = options.get("lang", ctx.lang if ctx.lang in LANGS else "de")
     state = options.get("state", "auto")
+    agent = options.get("agent", "any")
+    who, attention, next_change = None, False, None
     if state == "auto":
-        pushed = ctx.pushed(CHANNEL)
-        active = pushed is not None and ctx.now.timestamp() - pushed.received_at < ACTIVE_S
-        state = "working" if active else "sleeping"
+        state, who, attention, next_change = auto_state(agent, ctx)
+    name = NAMES[who or ("codex" if agent == "codex" else "claude")]
     uri, n = sheet(state)
     scale = options.get("scale", DEFAULT_SCALE)
-    return {"state": state, "text": TEXT[lang][state], "sheet": uri, "frames": n,
-            "scale": scale, "size": GRID * scale, "fps": FPS, "ms": round(n * 1000 / FPS)}
+    data = {"state": state, "text": TEXT[lang][state].format(name), "sheet": uri, "frames": n,
+            "scale": scale, "size": GRID * scale, "fps": FPS, "ms": round(n * 1000 / FPS),
+            "_attention": attention}
+    if next_change is not None:
+        data["_next_change"] = next_change
+    return data
