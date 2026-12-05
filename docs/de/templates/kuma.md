@@ -15,6 +15,8 @@ Den Zustand einer [Uptime-Kuma](https://github.com/louislam/uptime-kuma)-Statuss
 
 Pending und Wartung machen die Kopfzeile nie rot.
 
+Auf Displays, die Animationen abspielen, pulsiert ein Ring um den grünen Haken, und bei einer Störung blinken die roten Punkte der ausgefallenen Dienste (aus mit [`animations: false`](../configuration.md)).
+
 ## Was du brauchst
 
 - Ein laufendes Uptime Kuma 2.x, das der Glance-Box-Server über das Netzwerk erreicht.

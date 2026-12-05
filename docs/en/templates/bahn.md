@@ -13,6 +13,8 @@ The next departures of a German station, as on a station board. Each row has the
 
 The text on the page is German ("Keine Daten", "Keine Abfahrten", "fällt aus", "Gl.").
 
+On displays that play animations a small train runs along under the title bar (off with [`animations: false`](../configuration.md)).
+
 ## What you need
 
 - Internet access for the server. The data comes from [DBF](https://dbf.finalrewind.org) (db-infoscreen), a free service that republishes Deutsche Bahn data. No account and no key.

@@ -38,6 +38,8 @@ Grenzen:
 - OctoPrint und PrusaLink liefern keine Schicht. OctoPrint 1.x liefert ein Vorschaubild nur mit dem Plugin [Slicer Thumbnails](https://plugins.octoprint.org/plugins/prusaslicerthumbnails/) (Repository OctoPrint-PrusaSlicerThumbnails).
 - Elegoo, Anycubic, Snapmaker, Duet und andere haben keine Vorlage: nimm Home Assistant mit `integration: custom` und deinen eigenen Entitäten.
 
+Auf Displays, die Animationen abspielen, bewegt sich während eines Drucks eine kleine Düse links vom Titel hin und her (aus mit [`animations: false`](../configuration.md)).
+
 ## Was du brauchst
 
 - **Direkt vom Drucker:** die Adresse von Moonraker (Klipper, meist Port 7125), OctoPrint oder PrusaLink, erreichbar vom Glance-Box-Server, und deren API-Key oder Passwort (siehe [Einrichtung](#einrichtung)).

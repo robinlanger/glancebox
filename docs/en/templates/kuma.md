@@ -15,6 +15,8 @@ The state of an [Uptime Kuma](https://github.com/louislam/uptime-kuma) status pa
 
 Pending and maintenance never turn the header red.
 
+On displays that play animations a ring pulses around the green check, and when something is down the red dots of the failed services blink (off with [`animations: false`](../configuration.md)).
+
 ## What you need
 
 - A running Uptime Kuma 2.x that the Glance Box server can reach over the network.

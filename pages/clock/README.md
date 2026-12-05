@@ -6,6 +6,8 @@ The smallest useful page type. It shows the time (large), the weekday and the da
 
 The time follows `time_format` (top level or per page). With `12h` it reads `9:05` with a small `AM` / `PM` beside it, and the digits are 56 px instead of 72 px so `12:59 PM` fits. `fetch` gets the text from `ctx.clock()` and splits the suffix off with `glancebox.timefmt.split_suffix`, returning it as `ampm` (empty in 24 hours).
 
+The colon blinks as an animated region (`data-loop="2000" data-fps="1"`) in its own fixed box with the page background on its own layer, so no digit reaches into it and the loop is the same file at every time of day (`server/tests/test_page_loops.py`).
+
 ```yaml
 - type: clock
   lang: en        # optional: de (default, or the top-level lang) or en

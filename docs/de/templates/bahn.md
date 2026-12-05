@@ -13,6 +13,8 @@ Die nächsten Abfahrten eines deutschen Bahnhofs, wie auf einer Abfahrtstafel. J
 
 Die Texte auf der Seite sind deutsch („Keine Daten“, „Keine Abfahrten“, „fällt aus“, „Gl.“).
 
+Auf Displays, die Animationen abspielen, fährt ein kleiner Zug unter der Titelleiste durch (aus mit [`animations: false`](../configuration.md)).
+
 ## Was du brauchst
 
 - Internetzugang für den Server. Die Daten kommen von [DBF](https://dbf.finalrewind.org) (db-infoscreen), einem kostenlosen Dienst, der Daten der Deutschen Bahn aufbereitet. Kein Konto, kein Schlüssel.

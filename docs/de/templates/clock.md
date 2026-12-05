@@ -10,6 +10,8 @@ Mit `time_format: 12h`
 
 Die Uhrzeit in großen Ziffern, darunter Wochentag und Datum. Es ist die kleinste sinnvolle Seite und der Ausgangspunkt für eigene Seiten.
 
+Auf Displays, die Animationen abspielen, blinkt der Doppelpunkt im Sekundentakt (aus mit [`animations: false`](../configuration.md)).
+
 ## Was du brauchst
 
 Nichts. Die Seite braucht keinen Netzwerkzugriff, kein Konto und keinen Schlüssel.

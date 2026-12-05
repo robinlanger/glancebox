@@ -8,6 +8,8 @@ Das aktuelle Wetter für einen Ort: ein Symbol, die Temperatur in großen Ziffer
 
 Beschreibung und Titel folgen der Sprache der Seite (`de` oder `en`).
 
+Auf Displays, die Animationen abspielen, bewegt sich das Icon sanft: Sonnenstrahlen drehen sich, Wolken und Nebel ziehen, Regen und Schnee fallen, der Blitz zuckt und Sterne funkeln (aus mit [`animations: false`](../configuration.md)).
+
 ## Was du brauchst
 
 - Internetzugang für den Server. Die Daten kommen von [Open-Meteo](https://open-meteo.com), einem kostenlosen Wetterdienst. Kein Konto und kein Schlüssel.

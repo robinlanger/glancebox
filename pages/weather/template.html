@@ -10,6 +10,26 @@
 .desc{margin-top:3px;font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .range{position:absolute;left:0;top:104px;width:240px;padding:0 7px;box-sizing:border-box;font-size:14px;font-weight:700;display:flex;gap:14px;}
 .hi{color:var(--red);}
+/* Icon animations (the icon is one animated region, data-loop 2000 ms): each repeats seamlessly
+   within 2 s, rays turn by their 45 degree symmetry, clouds and fog drift there and back. */
+.wx-rays{animation:wx-spin 2s linear infinite;}
+@keyframes wx-spin{to{transform:rotate(45deg)}}
+.wx-cloud{animation:wx-drift 2s ease-in-out infinite;}
+@keyframes wx-drift{0%,100%{transform:translateX(-2px)}50%{transform:translateX(2px)}}
+.wx-drop{animation:wx-fall 1s linear infinite;}
+.wx-drop.d2{animation-delay:-.33s}.wx-drop.d3{animation-delay:-.66s}
+@keyframes wx-fall{0%{transform:translate(1px,0);opacity:0}15%{opacity:1}100%{transform:translate(-4px,13px);opacity:1}}
+.wx-flake{animation:wx-snow 2s linear infinite;}
+.wx-flake.d2{animation-delay:-.66s}.wx-flake.d3{animation-delay:-1.33s}
+@keyframes wx-snow{0%{transform:translate(0,0);opacity:0}15%{opacity:1}50%{transform:translate(3px,6px)}100%{transform:translate(-1px,12px);opacity:1}}
+/* the bolt flickers twice, each step a quarter second (no faster than twice per second) */
+.wx-bolt{animation:wx-flash 2s steps(1) infinite;}
+@keyframes wx-flash{0%{opacity:.25}48%{opacity:1}60.5%{opacity:.25}73%{opacity:1}85.5%{opacity:.25}}
+.wx-star{animation:wx-twinkle 2s ease-in-out infinite;}
+.wx-star.s2{animation-delay:-.7s}.wx-star.s3{animation-delay:-1.3s}
+@keyframes wx-twinkle{0%,100%{opacity:1}50%{opacity:.15}}
+.wx-fog{animation:wx-drift 2s ease-in-out infinite;}
+.wx-fog.f2{animation-direction:reverse}
 .lo{color:var(--blue);}
 .hours{position:absolute;left:0;top:136px;width:240px;height:96px;border-top:1px solid var(--divider);display:flex;}
 .h{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;}

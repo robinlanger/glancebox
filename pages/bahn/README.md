@@ -6,6 +6,8 @@ User documentation / Benutzerdokumentation: [docs/en/templates/bahn.md](../../do
 
 Live departures for a German station from [DBF](https://dbf.finalrewind.org) (db-infoscreen).
 
+A small train runs along a 7 px strip at the bottom of the header, an animated region (`data-loop="4000" data-fps="10"`) with its own background, so the loop never changes with the title or the departures.
+
 ```yaml
 - type: bahn
   station: "Frankfurt(Main)Hbf"   # required
@@ -35,6 +37,8 @@ reports the failure at once (and logs it) instead of raising an error.
 ## Deutsch
 
 Live-Abfahrten für einen deutschen Bahnhof von [DBF](https://dbf.finalrewind.org) (db-infoscreen).
+
+Ein kleiner Zug fährt über einen 7 px hohen Streifen am unteren Rand der Kopfzeile, ein animierter Bereich (`data-loop="4000" data-fps="10"`) mit eigenem Hintergrund, damit sich die Schleife nie mit Titel oder Abfahrten ändert.
 
 ```yaml
 - type: bahn

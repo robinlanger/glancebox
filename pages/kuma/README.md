@@ -16,3 +16,4 @@ User documentation: [docs/en/templates/kuma.md](../../docs/en/templates/kuma.md)
 - Any exception from the requests or the parsing gives the `error` state (orange notice) so the display never keeps an old "all OK".
 - No down monitor and none up (only pending) gives the `pending` state: orange notice `Wird geprüft` / `Being checked` with `0/N OK`, header not red.
 - `fetch` also returns `lang`, because the template has no other way to pick its texts.
+- Animated regions: the ring around the check pulses (`data-loop="2000" data-fps="8"`); when something is down, the dots sit in their own `.dots` column without text (`data-loop="1000" data-fps="2"`), so the loop does not change with the service names.
