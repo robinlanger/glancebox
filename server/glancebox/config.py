@@ -163,7 +163,8 @@ def load_config(path: Path, defaults: Callable[[dict], dict] | None = None,
     _check_timezone(timezone)
     time_format = data.get("time_format")
     time_format = "24h" if time_format is None else _time_format(time_format, "")
-    animations = data.get("animations", True)
+    animations = data.get("animations")
+    animations = True if animations is None else animations
     if not isinstance(animations, bool):
         raise ConfigError(f"animations must be true or false, got {animations!r}")
 

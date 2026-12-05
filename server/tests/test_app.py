@@ -438,6 +438,22 @@ def test_response_head_stays_below_the_device_limit():
     assert head + 60 <= 1024                                # 60: date and server from uvicorn
 
 
+def test_response_head_with_x_anim_and_x_loop_stays_below_the_device_limit():
+    from glancebox import loops
+
+    region = "999,999,999,999,48,2000,8,8"                  # longest possible fields
+    header = ";".join([str(loops.VERSION), "f" * 16, str(loops.MAX_BLOB), "f" * 8,
+                       *[region] * loops.MAX_REGIONS])
+    lp = loops.Loops(header, b"", "f" * 16, ())
+    store = filled_store()
+    store.put(1, b"jpeg1", NOW - 1, anim="1" * 160, loops=lp)
+    r = make_client(store)[0].get("/api/v1/frame")          # NOW % 60 == 40: page 1
+    assert r.headers["x-loop"] == header and len(r.headers["x-anim"]) == 160
+    assert len(r.headers["etag"]) == 2 + 16 + 8 + 8         # quotes, sha1, nonce, loop hash
+    head = 17 + sum(len(k) + len(v) + 4 for k, v in r.headers.items()) + 2
+    assert head + 60 <= 1024                                # 60: date and server from uvicorn
+
+
 def _loops():
     from PIL import Image
 

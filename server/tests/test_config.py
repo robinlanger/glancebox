@@ -222,5 +222,6 @@ def test_config_animations_default_true_false_and_rejects_string(tmp_path):
     assert load_config(write(tmp_path, base)).animations is True
     assert load_config(write(tmp_path, "animations: false\n" + base)).animations is False
     assert load_config(write(tmp_path, "animations: true\n" + base)).animations is True
+    assert load_config(write(tmp_path, "animations:\n" + base)).animations is True  # empty
     with pytest.raises(ConfigError, match="animations must be true or false"):
         load_config(write(tmp_path, "animations: 'no'\n" + base))
