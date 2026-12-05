@@ -16,6 +16,7 @@ from glancebox.render import (
     MAX_JPEG_BYTES,
     Renderer,
     RenderError,
+    ReuseCache,
     browser_env,
     encode_jpeg,
     page_host,
@@ -555,3 +556,68 @@ async def test_packing_error_keeps_still(monkeypatch, caplog):
     assert Image.open(io.BytesIO(jpeg)).format == "JPEG"
     assert loops is None
     assert "mypage" in caplog.text and "cannot pack" in caplog.text
+
+
+BIG = """<html><body style="margin:0;background:#000">
+<style>@keyframes m{from{opacity:0}to{opacity:1}}
+.b{position:absolute;left:0;top:0;width:200px;height:200px;background:#f00;animation:m 1s infinite}
+</style><div class="b" data-loop="4000" data-fps="12" data-bpp="8"></div></body></html>"""
+
+
+@pytest.mark.browser
+async def test_regions_over_blob_limit_take_no_frames(monkeypatch, caplog):
+    calls = _count_screenshots(monkeypatch)
+    async with Renderer() as r:
+        jpeg, loops = await r.render_html_loops(BIG)
+        assert len(r._reuse) == 0
+    assert Image.open(io.BytesIO(jpeg)).format == "JPEG"
+    assert loops is None
+    assert len(calls) == 1  # only the still
+    (record,) = [rec for rec in caplog.records if rec.levelname == "WARNING"]
+    assert record.getMessage().startswith("loops ignored: blob too large")
+
+
+@pytest.mark.browser
+async def test_hung_still_keeps_the_old_deadline(monkeypatch):
+    async def hang(self, *args, **kwargs):
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(Page, "screenshot", hang)
+    async with Renderer() as r:
+        t0 = time.monotonic()
+        with pytest.raises(RenderError):
+            await r.render_html_loops(ANIM, timeout_s=1)
+        assert time.monotonic() - t0 < 5  # timeout_s + 2, not + 10 more
+
+
+def _capture(size, frames=2):
+    reg = loops_module.Region(0, 0, size, size, frames, 100, 4, 1, "")
+    return loops_module.Capture(reg, tuple(Image.new("RGB", (size, size)) for _ in range(frames)))
+
+
+def test_reuse_cache_bounded_by_bytes_lru():
+    one = 10 * 10 * 3 * 2  # bytes of one capture
+    cache = ReuseCache(entries=32, max_bytes=3 * one)
+    for name in "abc":
+        cache.put(name, _capture(10))
+    assert cache.get("a") is not None  # a is now the most recently used
+    cache.put("d", _capture(10))
+    assert cache.get("b") is None
+    assert all(cache.get(name) is not None for name in "acd")
+    assert cache.bytes == 3 * one and len(cache) == 3
+
+
+def test_reuse_cache_bounded_by_entries():
+    cache = ReuseCache(entries=2, max_bytes=10**9)
+    for name in "abc":
+        cache.put(name, _capture(4))
+    assert cache.get("a") is None and len(cache) == 2
+
+
+def test_reuse_cache_skips_capture_larger_than_limit():
+    cache = ReuseCache(entries=32, max_bytes=1000)
+    cache.put("small", _capture(4))
+    cache.put("huge", _capture(20))
+    assert cache.get("huge") is None
+    assert cache.get("small") is not None
+    assert cache.bytes == 4 * 4 * 3 * 2

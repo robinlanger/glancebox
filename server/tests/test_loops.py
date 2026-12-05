@@ -32,11 +32,26 @@ def test_parse_defaults():
     {"loop": "60000", "fps": "12"},          # 720 frames
     {"loop": "80", "fps": "12"},             # 1 frame
     {"w": 3}, {"x": 236, "w": 8}, {"y": -1}, {"scale": "3"},  # 8 % 3 != 0
-    {"loop": "4999", "fps": "0.5"},          # 2 frames at 2500 ms
 ])
 def test_parse_drops_invalid_with_warning(bad, caplog):
     assert loops.parse_regions([raw(**bad)], "clock") == []
     assert "clock" in caplog.text and "ignored" in caplog.text
+
+
+def test_parse_drops_too_long_frames(caplog):
+    assert loops.parse_regions([raw(loop="4999", fps="0.5")], "clock") == []
+    assert "2500 ms per frame, must be 40..2000" in caplog.text
+
+
+def test_parse_warning_without_label_has_no_prefix(caplog):
+    assert loops.parse_regions([raw(loop="abc")]) == []
+    assert caplog.records[0].getMessage().startswith("loop region 0 ignored")
+
+
+def test_blob_size_matches_build():
+    reg = loops.parse_regions([raw(fps=None)])
+    cap = loops.Capture(reg[0], tuple(noise((8, 4), i) for i in range(8)))
+    assert loops.blob_size(reg) == len(loops.build([cap]).blob)
 
 
 def test_parse_fractional_position_says_whole_numbers(caplog):

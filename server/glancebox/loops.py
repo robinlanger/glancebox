@@ -126,16 +126,36 @@ def _region(item: dict, accepted: list[Region]) -> Region | str:
     return region
 
 
+def where(label: str) -> str:
+    """Log prefix naming the page, empty when there is no label."""
+    return f"{label}: " if label else ""
+
+
 def parse_regions(raw: list[dict], label: str = "") -> list[Region]:
     """The valid regions from the browser's raw list; invalid ones are logged and dropped."""
     accepted: list[Region] = []
     for index, item in enumerate(raw):
         result = _region(item if isinstance(item, dict) else {}, accepted)
         if isinstance(result, str):
-            log.warning("%s: loop region %d ignored: %s", label, index, result)
+            log.warning("%sloop region %d ignored: %s", where(label), index, result)
         else:
             accepted.append(result)
     return accepted
+
+
+def blob_size(regions: list[Region]) -> int:
+    """Bytes the regions take in the blob."""
+    return sum(_size(r) for r in regions)
+
+
+def too_large(regions: list[Region], label: str = "") -> bool:
+    """True, with a warning, when the regions do not fit into one blob."""
+    size = blob_size(regions)
+    if size <= MAX_BLOB:
+        return False
+    log.warning("%sloops ignored: blob too large (%d bytes, at most %d)",
+                where(label), size, MAX_BLOB)
+    return True
 
 
 def _size(region: Region) -> int:
@@ -183,15 +203,12 @@ def build(captures: list[Capture], label: str = "") -> Loops | None:
     """Pack the captures into one blob; None when there is nothing to animate."""
     for index, cap in enumerate(captures):
         if len(cap.frames) != cap.region.frames:
-            log.warning("%s: loop region %d ignored: %d frames captured, %d expected",
-                        label, index, len(cap.frames), cap.region.frames)
+            log.warning("%sloop region %d ignored: %d frames captured, %d expected",
+                        where(label), index, len(cap.frames), cap.region.frames)
     captures = [c for c in captures if len(c.frames) == c.region.frames]
     if not captures:
         return None
-    size = sum(_size(c.region) for c in captures)
-    if size > MAX_BLOB:
-        log.warning("%s: loops ignored: blob too large (%d bytes, at most %d)",
-                    label, size, MAX_BLOB)
+    if too_large([c.region for c in captures], label):
         return None
     blob, shown = bytearray(), []
     for cap in captures:

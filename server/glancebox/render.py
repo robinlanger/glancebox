@@ -60,6 +60,7 @@ _SEEK_ANIMATIONS = f"""async t => {{
 }}"""
 LOOP_BUDGET_S = 10  # extra time render_html_loops may spend on capturing frames
 REUSE_ENTRIES = 32  # finished captures kept per Renderer
+REUSE_BYTES = 16 * 1024 * 1024  # their raw frames in total
 
 # Chromium gets only these variables (plus the prefixes below), never tokens or keys.
 BROWSER_ENV_NAMES = frozenset(
@@ -190,6 +191,44 @@ def page_host(url: str) -> str | None:
         return host
 
 
+def _capture_bytes(cap: loops.Capture) -> int:
+    return sum(len(frame.getbands()) * frame.width * frame.height for frame in cap.frames)
+
+
+class ReuseCache:
+    """Finished captures by digest, least recently used dropped first, bounded in count and bytes.
+
+    A region whose still changes gets a new digest each time, so both bounds matter.
+    """
+
+    def __init__(self, entries: int = REUSE_ENTRIES, max_bytes: int = REUSE_BYTES) -> None:
+        self._entries, self._max_bytes = entries, max_bytes
+        self._items: dict[str, tuple[loops.Capture, int]] = {}  # least recently used first
+        self.bytes = 0
+
+    def __len__(self) -> int:
+        return len(self._items)
+
+    def get(self, digest: str) -> loops.Capture | None:
+        item = self._items.pop(digest, None)
+        if item is None:
+            return None
+        self._items[digest] = item
+        return item[0]
+
+    def put(self, digest: str, cap: loops.Capture) -> None:
+        old = self._items.pop(digest, None)
+        if old is not None:
+            self.bytes -= old[1]
+        size = _capture_bytes(cap)
+        if size > self._max_bytes:
+            return
+        self._items[digest] = (cap, size)
+        self.bytes += size
+        while len(self._items) > self._entries or self.bytes > self._max_bytes:
+            self.bytes -= self._items.pop(next(iter(self._items)))[1]
+
+
 class Renderer:
     """Async context manager holding one Chromium instance."""
 
@@ -198,7 +237,7 @@ class Renderer:
         self._browser = None
         self._guard: GuardProxy | None = None  # all page traffic goes through it
         self._lock = asyncio.Lock()
-        self._reuse: dict[str, loops.Capture] = {}  # digest -> capture, least recently used first
+        self._reuse = ReuseCache()
         self.sandboxed: bool | None = None  # None until Chromium first started
 
     async def __aenter__(self) -> Self:
@@ -268,14 +307,15 @@ class Renderer:
     ) -> tuple[bytes, loops.Loops | None]:
         """The still JPEG plus the page's animated regions; any loop failure leaves the still."""
         jpeg, captures = await self._render(
-            self._html_loader(html, timeout_s), timeout_s + LOOP_BUDGET_S,
-            capture=lambda page, still: self._capture_loops(page, still, label), label=label)
+            self._html_loader(html, timeout_s), timeout_s,
+            capture=lambda page, still: self._capture_loops(page, still, label),
+            capture_s=LOOP_BUDGET_S, label=label)
         if not captures:
             return jpeg, None
         try:
             return jpeg, loops.build(captures, label)
         except Exception as exc:  # noqa: BLE001 - a loop failure must leave the still
-            log.warning("%s: loops ignored: %s", label, redact_urls(str(exc)))
+            log.warning("%sloops ignored: %s", loops.where(label), redact_urls(str(exc)))
             return jpeg, None
 
     @staticmethod
@@ -294,6 +334,8 @@ class Renderer:
         raw = [{**item, "key": hashlib.sha1((item.pop("html") + css).encode()).hexdigest()}
                for item in found["items"]]
         regions = loops.parse_regions(raw, label)
+        if loops.too_large(regions, label):
+            return []
         clip = {"x": 0, "y": 0, "width": SIZE, "height": SIZE}
         shots = {0: base}  # time -> screenshot, shared between regions
         captures = []
@@ -302,7 +344,7 @@ class Renderer:
             fields = f"{reg.x},{reg.y},{reg.w},{reg.h},{reg.frames},{reg.ms},{reg.bpp},{reg.scale}"
             digest = hashlib.sha1(
                 reg.key.encode() + fields.encode() + base.crop(box).tobytes()).hexdigest()
-            cap = self._reuse.pop(digest, None)
+            cap = self._reuse.get(digest)
             if cap is None:
                 frames = []
                 for i in range(reg.frames):
@@ -313,9 +355,7 @@ class Renderer:
                         shots[t] = Image.open(io.BytesIO(png)).convert("RGB")
                     frames.append(shots[t].crop(box))
                 cap = loops.Capture(reg, tuple(frames))
-            self._reuse[digest] = cap
-            while len(self._reuse) > REUSE_ENTRIES:
-                del self._reuse[next(iter(self._reuse))]
+                self._reuse.put(digest, cap)
             captures.append(cap)
         return captures
 
@@ -339,14 +379,15 @@ class Renderer:
         return (await self._render(load, timeout_s + wait_ms / 1000, page_host(url)))[0]
 
     async def _render(self, load, budget_s: float, page_host: str | None = None,
-                      capture=None, label: str = "") -> tuple[bytes, list | None]:
+                      capture=None, capture_s: float = 0,
+                      label: str = "") -> tuple[bytes, list | None]:
         """Render in a fresh context whose traffic all goes through the guard proxy.
 
         Pages may not reach Home Assistant internals; ``page_host`` (the url page's own host) is
         exempt. ``<-loopback>`` makes Chromium proxy loopback targets too instead of going direct.
 
-        ``capture(page, still)`` runs after the still screenshot within the same budget; its
-        result is returned next to the JPEG, and None when it fails (logged, never raised).
+        ``capture(page, still)`` runs after the still screenshot with ``capture_s`` more seconds;
+        its result is returned next to the JPEG, and None when it fails (logged, never raised).
         """
         if self._pw is None:
             raise RenderError("renderer not started")
@@ -373,11 +414,11 @@ class Renderer:
             else:
                 if capture is not None:
                     try:
-                        async with asyncio.timeout_at(deadline):
+                        async with asyncio.timeout_at(deadline + capture_s):
                             still = Image.open(io.BytesIO(png)).convert("RGB")
                             captured = await capture(page, still)
                     except Exception as exc:  # noqa: BLE001 - a loop failure leaves the still
-                        log.warning("%s: loops ignored: %s", label,
+                        log.warning("%sloops ignored: %s", loops.where(label),
                                     redact_urls(f"capture failed: {exc!r}"))
             finally:
                 for obj in (page, context):
