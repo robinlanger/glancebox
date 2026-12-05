@@ -8,6 +8,8 @@ The current weather for one place: an icon, the temperature in large digits and 
 
 The description and the title follow the page language (`de` or `en`).
 
+On displays that play animations the icon moves gently: sun rays turn, clouds and fog drift, rain and snow fall, the bolt flickers and stars twinkle (off with [`animations: false`](../configuration.md)).
+
 ## What you need
 
 - Internet access for the server. The data comes from [Open-Meteo](https://open-meteo.com), a free weather service. No account and no key.

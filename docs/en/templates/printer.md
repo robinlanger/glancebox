@@ -38,6 +38,8 @@ Limits:
 - OctoPrint and PrusaLink give no layer. OctoPrint 1.x gives a preview picture only with the plugin [Slicer Thumbnails](https://plugins.octoprint.org/plugins/prusaslicerthumbnails/) (repository OctoPrint-PrusaSlicerThumbnails).
 - Elegoo, Anycubic, Snapmaker, Duet and others have no preset: use Home Assistant with `integration: custom` and your own entities.
 
+On displays that play animations a small nozzle moves back and forth left of the title while a print runs (off with [`animations: false`](../configuration.md)).
+
 ## What you need
 
 - **Directly from the printer:** the address of Moonraker (Klipper, usually port 7125), OctoPrint or PrusaLink, reachable from the Glance Box server, and its API key or password (see [Setup](#setup)).

@@ -1,3 +1,4 @@
+import asyncio
 import io
 import random
 import socket
@@ -8,11 +9,14 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import pytest
 from PIL import Image
 from playwright.async_api import Error as PlaywrightError
+from playwright.async_api import Page
 
+from glancebox import loops as loops_module
 from glancebox.render import (
     MAX_JPEG_BYTES,
     Renderer,
     RenderError,
+    ReuseCache,
     browser_env,
     encode_jpeg,
     page_host,
@@ -425,3 +429,226 @@ async def test_render_relaunch_failure_is_render_error():
     with pytest.raises(RenderError, match="cannot restart Chromium"):
         await r.render_html("<p>x</p>")
     assert not r.healthy()
+
+
+ANIM = """<html><body style="margin:0;background:#000">
+<style>@keyframes m{from{transform:translateX(0)}to{transform:translateX(40px)}}
+.b{position:absolute;left:20px;top:30px;width:60px;height:16px;overflow:hidden}
+.b i{position:absolute;left:0;top:0;width:8px;height:16px;background:#f00;animation:m 1s linear infinite}
+</style><div class="b" data-loop="1000" data-fps="4"><i></i></div></body></html>"""
+REGION_BOX = (20, 30, 80, 46)
+
+
+def _is_red(px):
+    r, g, b = px[:3]
+    return r > 180 and g < 70 and b < 70
+
+
+def _is_black(px):
+    return max(px[:3]) < 40
+
+
+def _count_screenshots(monkeypatch):
+    calls = []
+    original = Page.screenshot
+
+    async def counting(self, *args, **kwargs):
+        calls.append(1)
+        return await original(self, *args, **kwargs)
+
+    monkeypatch.setattr(Page, "screenshot", counting)
+    return calls
+
+
+@pytest.mark.browser
+async def test_render_html_loops_captures_region():
+    async with Renderer() as r:
+        jpeg, loops = await r.render_html_loops(ANIM, label="anim")
+    assert Image.open(io.BytesIO(jpeg)).format == "JPEG"
+    assert loops is not None
+    assert loops.header.split(";")[4:] == ["20,30,60,16,4,250,4,1"]
+    (cap,) = loops.captures
+    assert len(cap.frames) == 4
+    first, third = cap.frames[0], cap.frames[2]
+    assert all(_is_red(first.getpixel((x, 8))) for x in range(8))
+    assert _is_black(first.getpixel((12, 8)))
+    assert _is_red(third.getpixel((22, 8)))
+    assert _is_black(third.getpixel((2, 8)))
+
+
+@pytest.mark.browser
+async def test_still_jpeg_shows_frame_zero():
+    async with Renderer() as r:
+        jpeg, loops = await r.render_html_loops(ANIM)
+    still = Image.open(io.BytesIO(jpeg)).convert("RGB").crop(REGION_BOX)
+    frame0 = loops.captures[0].frames[0].convert("RGB")
+    a, b = still.tobytes(), frame0.tobytes()
+    assert sum(abs(x - y) for x, y in zip(a, b, strict=True)) / len(a) < 12
+
+
+@pytest.mark.browser
+async def test_capture_is_reused_when_nothing_changed(monkeypatch):
+    calls = _count_screenshots(monkeypatch)
+    async with Renderer() as r:
+        _, first = await r.render_html_loops(ANIM)
+        calls.clear()
+        _, second = await r.render_html_loops(ANIM)
+    assert len(calls) == 1  # only the base screenshot
+    assert first.hash == second.hash
+
+
+@pytest.mark.browser
+async def test_render_html_without_loops_returns_none():
+    async with Renderer() as r:
+        jpeg, loops = await r.render_html_loops("<p>still</p>")
+    assert Image.open(io.BytesIO(jpeg)).format == "JPEG"
+    assert loops is None
+
+
+@pytest.mark.browser
+async def test_render_html_plain_pauses_animations(monkeypatch):
+    calls = _count_screenshots(monkeypatch)
+    async with Renderer() as r:
+        first = await r.render_html(ANIM)
+        await asyncio.sleep(0.3)
+        second = await r.render_html(ANIM)
+    assert first == second
+    assert len(calls) == 2  # no loop capture
+
+
+@pytest.mark.browser
+async def test_animation_that_refuses_the_pause_keeps_the_still(caplog):
+    refusing = ANIM.replace(
+        "<style>", "<script>Animation.prototype.pause = () => { throw new Error('no'); };"
+                   "</script><style>", 1)
+    async with Renderer() as r:
+        jpeg = await r.render_html(refusing)
+        jpeg2, _loops = await r.render_html_loops(refusing)
+    assert Image.open(io.BytesIO(jpeg)).format == "JPEG"
+    assert Image.open(io.BytesIO(jpeg2)).format == "JPEG"
+    assert "animations not paused" not in caplog.text  # skipped inside the script
+
+
+@pytest.mark.browser
+async def test_failing_pause_step_keeps_the_still(monkeypatch, caplog):
+    original = Page.evaluate
+
+    async def failing_pause(self, expression, *args, **kwargs):
+        if "pause()" in expression:
+            raise PlaywrightError("pause broke")
+        return await original(self, expression, *args, **kwargs)
+
+    monkeypatch.setattr(Page, "evaluate", failing_pause)
+    async with Renderer() as r:
+        jpeg = await r.render_html(ANIM)
+    assert Image.open(io.BytesIO(jpeg)).format == "JPEG"
+    assert "animations not paused" in caplog.text and "pause broke" in caplog.text
+
+
+@pytest.mark.browser
+async def test_invalid_region_renders_still(caplog):
+    async with Renderer() as r:
+        jpeg, loops = await r.render_html_loops(
+            ANIM.replace('data-loop="1000"', 'data-loop="abc"'), label="mypage")
+    assert Image.open(io.BytesIO(jpeg)).format == "JPEG"
+    assert loops is None
+    assert "mypage" in caplog.text and "ignored" in caplog.text
+
+
+@pytest.mark.browser
+async def test_browser_error_while_capturing_keeps_still(monkeypatch, caplog):
+    original = Page.screenshot
+    calls = []
+
+    async def failing_after_base(self, *args, **kwargs):
+        calls.append(1)
+        if len(calls) > 1:
+            raise PlaywrightError("boom")
+        return await original(self, *args, **kwargs)
+
+    monkeypatch.setattr(Page, "screenshot", failing_after_base)
+    async with Renderer() as r:
+        jpeg, loops = await r.render_html_loops(ANIM, label="mypage")
+    assert Image.open(io.BytesIO(jpeg)).format == "JPEG"
+    assert loops is None
+    assert "mypage" in caplog.text and "boom" in caplog.text
+
+
+@pytest.mark.browser
+async def test_packing_error_keeps_still(monkeypatch, caplog):
+    def broken(captures, label=""):
+        raise ValueError("cannot pack")
+
+    monkeypatch.setattr(loops_module, "build", broken)
+    async with Renderer() as r:
+        jpeg, loops = await r.render_html_loops(ANIM, label="mypage")
+    assert Image.open(io.BytesIO(jpeg)).format == "JPEG"
+    assert loops is None
+    assert "mypage" in caplog.text and "cannot pack" in caplog.text
+
+
+BIG = """<html><body style="margin:0;background:#000">
+<style>@keyframes m{from{opacity:0}to{opacity:1}}
+.b{position:absolute;left:0;top:0;width:200px;height:200px;background:#f00;animation:m 1s infinite}
+</style><div class="b" data-loop="4000" data-fps="12" data-bpp="8"></div></body></html>"""
+
+
+@pytest.mark.browser
+async def test_regions_over_blob_limit_take_no_frames(monkeypatch, caplog):
+    calls = _count_screenshots(monkeypatch)
+    async with Renderer() as r:
+        jpeg, loops = await r.render_html_loops(BIG)
+        assert len(r._reuse) == 0
+    assert Image.open(io.BytesIO(jpeg)).format == "JPEG"
+    assert loops is None
+    assert len(calls) == 1  # only the still
+    # Only the loop warnings: in a container glancebox.render also warns about the sandbox.
+    (record,) = [rec for rec in caplog.records
+                 if rec.name == "glancebox.loops" and rec.levelname == "WARNING"]
+    assert record.getMessage().startswith("loops ignored: blob too large")
+
+
+@pytest.mark.browser
+async def test_hung_still_keeps_the_old_deadline(monkeypatch):
+    async def hang(self, *args, **kwargs):
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(Page, "screenshot", hang)
+    async with Renderer() as r:
+        t0 = time.monotonic()
+        with pytest.raises(RenderError):
+            await r.render_html_loops(ANIM, timeout_s=1)
+        assert time.monotonic() - t0 < 5  # timeout_s + 2, not + 10 more
+
+
+def _capture(size, frames=2):
+    reg = loops_module.Region(0, 0, size, size, frames, 100, 4, 1, "")
+    return loops_module.Capture(reg, tuple(Image.new("RGB", (size, size)) for _ in range(frames)))
+
+
+def test_reuse_cache_bounded_by_bytes_lru():
+    one = 10 * 10 * 3 * 2  # bytes of one capture
+    cache = ReuseCache(entries=32, max_bytes=3 * one)
+    for name in "abc":
+        cache.put(name, _capture(10))
+    assert cache.get("a") is not None  # a is now the most recently used
+    cache.put("d", _capture(10))
+    assert cache.get("b") is None
+    assert all(cache.get(name) is not None for name in "acd")
+    assert cache.bytes == 3 * one and len(cache) == 3
+
+
+def test_reuse_cache_bounded_by_entries():
+    cache = ReuseCache(entries=2, max_bytes=10**9)
+    for name in "abc":
+        cache.put(name, _capture(4))
+    assert cache.get("a") is None and len(cache) == 2
+
+
+def test_reuse_cache_skips_capture_larger_than_limit():
+    cache = ReuseCache(entries=32, max_bytes=1000)
+    cache.put("small", _capture(4))
+    cache.put("huge", _capture(20))
+    assert cache.get("huge") is None
+    assert cache.get("small") is not None
+    assert cache.bytes == 4 * 4 * 3 * 2

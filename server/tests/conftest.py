@@ -5,6 +5,16 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
+from glancebox import loops
+
+
+@pytest.fixture(autouse=True)
+def _fresh_loop_warnings():
+    """Loop warnings are logged once per day and page; every test starts with none logged."""
+    loops._warned.clear()
+    yield
+    loops._warned.clear()
+
 
 @pytest.fixture
 def server():

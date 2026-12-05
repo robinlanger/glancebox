@@ -23,8 +23,9 @@ The server checks the file at startup. If something is wrong (a typo in a key, a
 | `timezone` | `Europe/Berlin` | Time zone for clocks and times on pages (IANA name). |
 | `lang` | `de` | Default language of the built-in pages (`de` or `en`). |
 | `time_format` | `24h` | `24h` or `12h`. `12h` shows times of day as `2:05 PM`, in both languages: the header clock, the clock page, departure, finish and reset times, "As of" texts. Durations and countdowns such as "in 2:13" or "12 min" are not affected, nor are `url` pages. An empty value means `24h`. Any other value stops the server with `time_format must be '24h' or '12h', got ...`. |
+| `animations` | `true` | `false` turns all animations off: no page sends animated regions, the display shows only the still picture. The moving arrows of the `energy` page have their own option `animate`. Any value other than `true` or `false` stops the server with `animations must be true or false, got ...`. |
 | `custom_pages_dir` | not set | Folder with your own page types. Relative paths are relative to the config file. It may be missing, the server then logs a warning and uses the built-in pages only. In Docker use `/config/pages`. |
-| `push_key` | not set | Key for pushed data (needed by the `ai` page with provider `claude`). At least 16 characters, ASCII only (letters, digits, `-`, `_`); generate one with `openssl rand -hex 24`. Without it the push endpoint is off. Use it on your home network only (LAN). Put it in `.env` and write `push_key: ${GLANCEBOX_PUSH_KEY}`. |
+| `push_key` | not set | Key for pushed data (needed by the `ai` page with provider `claude` and the `pet` page with `state: auto`). At least 16 characters, ASCII only (letters, digits, `-`, `_`); generate one with `openssl rand -hex 24`. Without it the push endpoint is off. Use it on your home network only (LAN). Put it in `.env` and write `push_key: ${GLANCEBOX_PUSH_KEY}`. |
 | `pages` | required | The playlist, at least one page. |
 
 Unknown top-level keys are rejected.
@@ -54,7 +55,7 @@ pages:
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `type` | required | Page type: `url`, `bahn`, `clock`, `weather`, `kuma`, `homeassistant`, `energy`, `printer`, `ai` or one of your own. The ready-made ones are described in the [template catalog](templates/README.md). |
+| `type` | required | Page type: `url`, `bahn`, `clock`, `weather`, `kuma`, `homeassistant`, `energy`, `printer`, `ai`, `pet` or one of your own. The ready-made ones are described in the [template catalog](templates/README.md). |
 | `duration` | `interval` | How many seconds the page stays on the display. |
 | `refresh` | `duration` | A page is rendered again at most every `refresh` seconds. Use a larger value for data that changes slowly or for services that limit requests. A page type can have its own default and minimum, for example `energy`: default 5, at least 2; `printer`: default 10, at least 5. |
 | `time_format` | top-level `time_format` | `24h` or `12h` for this page only; overrides the top-level value. An empty value here is an error. |
@@ -197,6 +198,15 @@ How much of an AI plan or budget you have used, one provider per page: `claude` 
 - type: ai
   provider: claude
   refresh: 30
+```
+
+## Page type: pet
+
+A pixel owl that types on a laptop while Claude Code is working and sleeps otherwise. `state: auto` decides from the reports of the Claude usage hook or status-line script of the `ai` page (needs `push_key`); `working` or `sleeping` fix the picture. Without `refresh` the page looks every 30 seconds. Full description: [pet](templates/pet.md).
+
+```yaml
+- type: pet
+  state: auto
 ```
 
 ## How the playlist behaves

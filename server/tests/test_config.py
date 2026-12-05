@@ -215,3 +215,13 @@ def test_example_config_documents_time_format():
     path = Path(__file__).resolve().parents[2] / "config-example.yaml"
     assert re.search(r"^time_format: 24h\b", path.read_text(), re.MULTILINE)
     assert load_config(path, environ={}).time_format == "24h"
+
+
+def test_config_animations_default_true_false_and_rejects_string(tmp_path):
+    base = "pages:\n  - type: clock\n"
+    assert load_config(write(tmp_path, base)).animations is True
+    assert load_config(write(tmp_path, "animations: false\n" + base)).animations is False
+    assert load_config(write(tmp_path, "animations: true\n" + base)).animations is True
+    assert load_config(write(tmp_path, "animations:\n" + base)).animations is True  # empty
+    with pytest.raises(ConfigError, match="animations must be true or false"):
+        load_config(write(tmp_path, "animations: 'no'\n" + base))

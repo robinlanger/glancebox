@@ -125,6 +125,7 @@ nav:
       - energy: templates/energy.md
       - printer: templates/printer.md
       - ai: templates/ai.md
+      - pet: templates/pet.md
   - Your own pages: writing-pages.md
   - Help:
       - Recovery: recovery.md

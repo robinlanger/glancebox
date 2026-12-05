@@ -10,6 +10,8 @@ With `time_format: 12h`
 
 The time in large digits, below it the weekday and the date. It is the smallest useful page and the starting point for your own pages.
 
+On displays that play animations the colon blinks once a second (off with [`animations: false`](../configuration.md)).
+
 ## What you need
 
 Nothing. The page needs no network access, no account and no key.

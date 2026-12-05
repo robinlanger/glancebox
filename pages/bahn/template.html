@@ -9,6 +9,11 @@
 .hdr{position:absolute;left:0;top:0;width:240px;height:34px;background:var(--header-bg);display:flex;align-items:center;padding:0 7px;box-sizing:border-box;}
 .hdr .title{flex:1;min-width:0;font-weight:700;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-right:14px;}
 .hdr .clock{font-weight:700;font-size:18px;}
+.rail{position:absolute;left:0;top:27px;width:240px;height:7px;background:var(--header-bg);overflow:hidden;}
+.rail:after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;background:rgba(255,255,255,.35);}
+.train{position:absolute;left:0;top:1px;width:46px;height:5px;animation:train 4s linear infinite;
+ background:linear-gradient(90deg,#fff 0 12px,transparent 12px 14px,#fff 14px 26px,transparent 26px 28px,#fff 28px 42px,var(--yellow) 42px 44px,#fff 44px 46px);border-radius:0 3px 0 0;}
+@keyframes train{from{transform:translateX(-50px)}to{transform:translateX(244px)}}
 .msg{position:absolute;left:0;top:34px;width:240px;height:200px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;}
 .msg h1{margin:0;font-size:17px;}
 .msg p{margin:8px 0 0;font-size:13px;color:var(--muted);}
@@ -40,6 +45,7 @@
 {% endblock %}
 {% block body %}
 <div class="hdr cond"><span class="title">{{ title }}</span><span class="clock" style="font-family:'DejaVu Sans'">{{ ui.clock(clock) }}</span></div>
+<div class="rail" data-loop="4000" data-fps="10"><div class="train"></div></div>
 {% if message %}
 <div class="msg"><h1>{{ message }}</h1>{% if sub %}<p>{{ sub }}</p>{% endif %}</div>
 {% else %}

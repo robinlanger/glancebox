@@ -39,11 +39,13 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
 CMD ["python", "-m", "glancebox", "serve"]
 
 # `docker build --target test`: the runtime image plus pytest & co., so `pytest -m browser` can
-# run inside it (CI does that). Not part of the default build.
+# run inside it (CI does that). Not part of the default build. tools/ is here only: the page
+# loop tests render the preview samples of tools/render_previews.py.
 FROM runtime AS test
 USER root
 RUN pip install --no-cache-dir --break-system-packages --require-hashes \
     -r /app/server/requirements-dev.lock
+COPY --chown=pwuser tools /app/tools
 USER pwuser
 
 # `docker build --target addon`: the image the Home Assistant add-on uses (published as

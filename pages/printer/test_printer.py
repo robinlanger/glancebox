@@ -599,7 +599,7 @@ def _any_orange(img, area):
 
 async def _render(printer, data):
     async with Renderer() as r:
-        return await render_data(printer, data, r)
+        return (await render_data(printer, data, r))[0]
 
 
 async def _boxes(datas):

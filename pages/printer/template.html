@@ -12,6 +12,10 @@
     (test_twelve_hour_texts_fit). -#}
 {%- set color = {"green": "var(--green)", "orange": "var(--orange)", "red": "var(--red)",
                  "muted": "var(--muted)"} %}
+{#- while printing, a small nozzle moves over a line left of the title (an animated region); its
+    16×16 box has its own background and the title starts after it, so the loop never changes
+    with the title, the clock or the progress -#}
+{%- set printing = bar is not none and bar < 100 and not main_muted and not alert %}
 {% macro icon(kind) -%}
 <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
 {%- if kind == "nozzle" %}<path d="M6 3h12v6H6zM8 9h8l-2 6h-4zM12 15v3M9 21h6"/>
@@ -34,6 +38,10 @@
 .bar{position:absolute;left:8px;top:150px;width:224px;height:8px;border-radius:4px;background:var(--divider);overflow:hidden;}
 .bar i{position:absolute;left:0;top:0;bottom:0;border-radius:4px;}
 .fn{color:var(--fg);}
+.pmark{position:absolute;left:7px;top:9px;width:16px;height:16px;display:block;background:var(--header-bg);}
+.pmark .noz{animation:pmark 1.6s linear infinite;}
+@keyframes pmark{0%,100%{transform:translateX(-4px)}50%{transform:translateX(4px)}}
+.pmark-on .ui-title{margin-left:22px;}
 .div{position:absolute;left:8px;top:184px;width:224px;height:1px;background:var(--divider);}
 .temp{position:absolute;top:192px;width:112px;height:42px;}
 .temp .ic{position:absolute;left:0;top:9px;width:22px;height:22px;}
@@ -44,7 +52,11 @@
 </style>
 {% endblock %}
 {% block body %}
+{%- if printing %}<div class="pmark-on">{% endif %}
 {{ ui.header(title, clock, alert) }}
+{%- if printing %}</div>
+<svg class="pmark" data-loop="1600" data-fps="5" viewBox="0 0 16 16"><path d="M1 14.5h14" stroke="var(--muted)"/><g class="noz"><path d="M7.5 9v5" stroke="var(--orange)"/><path d="M4 2h7v4H4zM6 6h3l-1 3h-1z" fill="var(--fg)"/></g></svg>
+{%- endif %}
 {%- if view == "notice" %}
 {{ ui.notice(notice.message, notice.sub, notice.tone) }}
 {%- elif view == "idle" %}

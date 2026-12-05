@@ -51,6 +51,9 @@ gallery:
   - img: img/templates/printer-printing.png
     caption: 3D printer
     href: templates/printer/
+  - img: img/templates/pet.png
+    caption: Claude owl
+    href: templates/pet/
 photo_alt: Four photos of the display showing departures, Uptime Kuma, weather and Claude limits
 photo_caption: On the real display.
 features:

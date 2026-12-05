@@ -150,10 +150,11 @@ uint16_t animAdvance(uint16_t phase, uint32_t elapsedMs, uint8_t speed, bool lef
   return static_cast<uint16_t>(next);
 }
 
-size_t animClip(const AnimRect& block, const AnimRect* holes, size_t nHoles, AnimRect* out,
-                size_t cap) {
-  if (cap == 0) return 0;
-  if (block.w <= 0 || block.h <= 0) return 0;
+bool animClipExact(const AnimRect& block, const AnimRect* holes, size_t nHoles, AnimRect* out,
+                   size_t cap, size_t* count) {
+  *count = 0;
+  if (block.w <= 0 || block.h <= 0) return true;
+  if (cap == 0) return false;
   AnimRect parts[kAnimClipMax];
   size_t n = 0;
   parts[n++] = block;
@@ -162,8 +163,7 @@ size_t animClip(const AnimRect& block, const AnimRect* holes, size_t nHoles, Ani
     if (h.w <= 0 || h.h <= 0) continue;
     AnimRect next[kAnimClipMax];
     size_t m = 0;
-    bool overflow = false;
-    for (size_t i = 0; i < n && !overflow; ++i) {
+    for (size_t i = 0; i < n; ++i) {
       const AnimRect& p = parts[i];
       const int32_t px1 = p.x + p.w, py1 = p.y + p.h;
       const int32_t ix0 = p.x > h.x ? p.x : h.x;
@@ -185,22 +185,70 @@ size_t animClip(const AnimRect& block, const AnimRect* holes, size_t nHoles, Ani
         if (px1 > ix1) pieces[c++] = r(ix1, iy0, px1 - ix1, iy1 - iy0);   // right
       }
       for (size_t j = 0; j < c; ++j) {
-        if (m >= kAnimClipMax || m >= cap) {
-          overflow = true;
-          break;
-        }
+        if (m >= kAnimClipMax || m >= cap) return false;
         next[m++] = pieces[j];
       }
-    }
-    if (overflow) {
-      out[0] = block;
-      return 1;
     }
     for (size_t i = 0; i < m; ++i) parts[i] = next[i];
     n = m;
     if (n == 0) break;
   }
   for (size_t i = 0; i < n; ++i) out[i] = parts[i];
+  *count = n;
+  return true;
+}
+
+size_t animClip(const AnimRect& block, const AnimRect* holes, size_t nHoles, AnimRect* out,
+                size_t cap) {
+  if (cap == 0) return 0;
+  size_t n = 0;
+  if (animClipExact(block, holes, nHoles, out, cap, &n)) return n;
+  out[0] = block;
+  return 1;
+}
+
+size_t animRowSpans(const AnimRect& block, const AnimRect* holes, size_t nHoles, int32_t y,
+                    AnimRect* out, size_t cap) {
+  if (cap == 0 || block.w <= 0 || y < block.y || y >= block.y + block.h) return 0;
+  const auto span = [y](int32_t x0, int32_t x1) {
+    return AnimRect{static_cast<int16_t>(x0), static_cast<int16_t>(y),
+                    static_cast<int16_t>(x1 - x0), 1};
+  };
+  size_t n = 0;
+  out[n++] = block;
+  out[0].y = static_cast<int16_t>(y);
+  out[0].h = 1;
+  for (size_t k = 0; k < nHoles && holes != nullptr; ++k) {
+    const AnimRect& h = holes[k];
+    if (h.w <= 0 || h.h <= 0 || y < h.y || y >= h.y + h.h) continue;
+    const int32_t a = h.x, b = h.x + h.w;
+    // Spans stay sorted and disjoint, so only the one span that holds [a, b) strictly inside
+    // splits in two: each hole adds at most one span.
+    for (size_t i = 0; i < n;) {
+      const int32_t s0 = out[i].x, s1 = out[i].x + out[i].w;
+      if (b <= s0 || a >= s1) {
+        ++i;
+      } else if (a > s0 && b < s1) {
+        if (n >= cap) {  // cap below nHoles + 1: the whole row, so no pixel is lost
+          out[0] = span(block.x, block.x + block.w);
+          return 1;
+        }
+        for (size_t j = n; j > i + 1; --j) out[j] = out[j - 1];
+        out[i] = span(s0, a);
+        out[i + 1] = span(b, s1);
+        ++n;
+        i += 2;
+      } else if (a > s0) {
+        out[i++] = span(s0, a);
+      } else if (b < s1) {
+        out[i++] = span(b, s1);
+      } else {
+        for (size_t j = i; j + 1 < n; ++j) out[j] = out[j + 1];
+        --n;
+      }
+    }
+    if (n == 0) break;
+  }
   return n;
 }
 

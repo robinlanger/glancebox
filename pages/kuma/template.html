@@ -3,7 +3,12 @@
 {% block head %}
 <style>
 .ok{position:absolute;left:0;top:34px;width:240px;height:198px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;}
-.ok svg{display:block;margin-bottom:12px;}
+.ok svg{display:block;margin-bottom:2px;}
+.ok .ring{transform-origin:45px 45px;animation:beat 2s ease-out infinite;}
+@keyframes beat{0%{transform:scale(.72);opacity:.9}70%,100%{transform:scale(1);opacity:0}}
+.dots{position:absolute;left:7px;top:0;width:10px;height:100%;}
+.dots i{position:absolute;left:0;width:10px;height:10px;border-radius:50%;background:var(--red);animation:alarm 1s steps(1) infinite;}
+@keyframes alarm{0%{opacity:1}50%{opacity:.25}}
 .ok .big{font-size:30px;font-weight:700;line-height:34px;}
 .ok .line{margin-top:6px;font-size:13px;color:var(--muted);}
 .ok .pend{margin-top:6px;font-size:13px;color:var(--orange);}
@@ -23,7 +28,7 @@
 {% if state == "ok" %}
 {{ ui.header(title, clock) }}
 <div class="ok">
-  <svg width="64" height="64" viewBox="0 0 64 64"><circle cx="32" cy="32" r="32" fill="rgb(48,209,88)"/><path d="M18 33 L28 43 L47 22" fill="none" stroke="rgb(0,0,0)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  <svg data-loop="2000" data-fps="8" width="90" height="90" viewBox="0 0 90 90"><circle class="ring" cx="45" cy="45" r="43" fill="none" stroke="rgb(48,209,88)" stroke-width="3"/><circle cx="45" cy="45" r="32" fill="rgb(48,209,88)"/><path transform="translate(13 13)" d="M18 33 L28 43 L47 22" fill="none" stroke="rgb(0,0,0)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>
   <div class="big">{{ up }}/{{ total }} OK</div>
   {%- if uptime %}
   <div class="line">{{ "Verfügbarkeit 24 h" if de else "Uptime 24 h" }}: {{ uptime }}</div>
@@ -40,8 +45,9 @@
 </div>
 <div class="rows">
 {%- for d in down %}
-  <div class="row"><span class="dot"></span><span class="name">{{ d.name }}</span><span class="since">{{ "seit" if de else "for" }} {{ d.since }}</span></div>
+  <div class="row"><span class="dot" style="visibility:hidden"></span><span class="name">{{ d.name }}</span><span class="since">{{ "seit" if de else "for" }} {{ d.since }}</span></div>
 {%- endfor %}
+<div class="dots" data-loop="1000" data-fps="2">{% for d in down %}<i style="top:{{ loop.index0 * 28 + 9 }}px"></i>{% endfor %}</div>
 {%- if more %}
   <div class="more">+ {{ more }} {{ "weitere" if de else "more" }}</div>
 {%- endif %}

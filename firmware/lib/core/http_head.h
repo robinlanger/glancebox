@@ -4,6 +4,7 @@
 
 #include "anim.h"
 #include "frame_poll.h"
+#include "loops.h"
 
 namespace gb {
 
@@ -19,6 +20,7 @@ struct HttpHead {
   int nextIn;              // parseNextIn of X-Next-In, -1 if absent
   int32_t localSec;        // parseLocalTime of X-Local-Time, -1 if absent
   AnimSpec anim;           // parseAnim of X-Anim; count 0 if absent, invalid or sent twice
+  LoopSpec loop;           // parseLoop of X-Loop; count 0 if absent, invalid or sent twice
 };
 
 // data: the response head up to and including the blank line (CRLF CRLF), nothing after it.

@@ -85,6 +85,85 @@ Values are HTML-escaped automatically. The canvas is exactly 240x240 pixels and 
 
 New CSS variables: `--green` (`rgb(48,209,88)`), `--blue` (`rgb(64,156,255)`) and `--header-alert` (`rgb(200,25,30)`).
 
+## Animated regions
+
+A script page can make small parts of its picture move: a blinking dot, a turning icon, a small train. You write a normal CSS animation and mark the element with `data-loop`. The server records the animation as a few frames and sends them to the display once. The display keeps them in its flash memory and plays them in an endless loop. You do not write any firmware code for this.
+
+![The weather page with a moving icon, as the display plays it](../img/loops/weather.gif){ width="240" }
+
+Movement needs firmware 0.10.0 or newer. Older firmware shows the page as a still picture, without errors.
+
+### Marking a region
+
+Put these attributes on the element that moves. Its CSS animations, and those of its children, become the loop.
+
+| Attribute | Meaning | Default | Allowed |
+| --- | --- | --- | --- |
+| `data-loop` | length of the loop in milliseconds | required | 80 to 60000 |
+| `data-fps` | frames per second | 8 | 0.5 to 12 |
+| `data-bpp` | colours: `4` (16 colours) or `8` (256 colours) | 4 | 4 or 8 |
+| `data-scale` | pixel size for pixel art, a whole number | 1 | 1 to 8 |
+
+The number of frames is `data-loop` × `data-fps` / 1000, rounded. It must be between 2 and 48, and one frame must last between 40 and 2000 ms. Further limits:
+
+- At most 4 regions per page.
+- A region is at least 4x4 pixels and lies fully inside the 240x240 picture.
+- Regions must not overlap.
+- With `data-scale`, width and height of the element must be divisible by the value.
+
+If a region breaks a rule, the server does not animate it, and the page shows it as a still picture. The log names the page, the region (counted from 0) and the reason, for example `pages[2] (mypage): loop region 0 ignored: data-fps must be 0.5..12`.
+
+### Example: a blinking dot
+
+It uses the `page.py` from the section above, which returns `title`.
+
+`template.html`:
+
+```html
+{% extends "base.html" %}
+{% block head %}<style>
+.box{position:absolute;left:104px;top:104px;width:32px;height:32px;background:var(--bg)}
+.dot{position:absolute;left:6px;top:6px;width:20px;height:20px;border-radius:50%;
+     background:var(--green);animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+</style>{% endblock %}
+{% block body %}
+<h1 style="margin:20px;font-size:28px">{{ title }}</h1>
+<div class="box" data-loop="1000" data-fps="2"><div class="dot"></div></div>
+{% endblock %}
+```
+
+The loop is 1000 ms long with 2 frames per second, so it has 2 frames: dot on, dot off. The box has its own background, so nothing else on the page reaches into it. The title is not part of the loop and can change freely.
+
+### Rules for a good loop
+
+- **Only CSS animations are recorded** (`animation` with `@keyframes`). JavaScript that changes the page with a timer is not recorded.
+- **The picture at time 0 is the still picture.** The server stops all animations at their start and takes the normal picture. Older firmware shows exactly this, and so does new firmware until the loop is ready. Make the start look good on its own.
+- **Let the animation repeat within `data-loop`.** Its duration should be `data-loop` or divide it evenly, otherwise the loop jumps at the end. Animations outside a marked region stay still at their start.
+- **The region is a rectangle of the screen.** Everything inside the element's box is part of the loop, also what lies behind it or reaches into it. Give the element its own background, as in the example.
+- **No changing data in a region.** Do not put a time, a value or a name into a region, and do not let one reach into its box. Every new content is a new file on the display, written to its flash memory. To protect the flash, the server stops animating a page that makes more than 30 different loops in 24 hours. It then sends only still pictures for that page until the day is over and writes `loops dropped: too many new animations today` to the log. Same content always gives the same file, also after a restart of the server.
+- **Keep regions small.** The data of all regions of a page must fit into 160 000 bytes (about 160 kB). One region takes about `frames × height × width × bpp / 8` bytes, plus 32 bytes (4 bpp) or 512 bytes (8 bpp) for its colours. With `data-scale`, divide width and height by the scale first. A weather icon of 70x56 pixels with 16 frames at 8 bpp takes about 63 kB. The dot above takes about 1 kB. A larger region also takes longer to load the first time.
+- **Use `data-scale` for pixel art.** With `data-scale="4"` the server keeps only every fourth pixel in each direction, and the display makes each one a 4x4 block again. Draw your art so that each art pixel is exactly 4x4 screen pixels (`image-rendering: pixelated`). The owl of the `pet` page (128x128 pixels) needs about 6 kB this way instead of about 98 kB.
+- **Use `data-bpp="8"` only when 16 colours are not enough**, for example for soft edges. It doubles the size.
+
+### What the display does
+
+The first time a page with a new loop is shown, the display draws the still picture and then downloads the loop (up to about 160 kB). During this time the picture stands still, and the display's own web page does not answer, usually for one or two seconds, at most for about 20. After that the display plays the loop from its flash memory. It keeps up to 8 loops and at most 600 kB for the whole playlist; when there is no room, the one not used for the longest time is deleted. With more loops in the playlist it would download them again and again, so it writes at most 12 downloads per hour to its flash and shows still pictures beyond that. If a download fails, the display keeps the still picture and tries again after 30 seconds at the earliest; each further failure doubles the wait, up to 30 minutes.
+
+The device page `/status` shows the loops: `loop_active` (regions playing now), `loop_cache_files`, `fs_free` (free flash in bytes), `loop_fetch_fails`, `loop_writes_hour` (downloads written to flash in the last hour, at most 12), `loop_last_fetch_ms`, and under `loops` the last loops with size, frames, drawing time (`draw_avg_us`, `draw_max_us`) and late frames (`late`: how often a frame came late and the next ones were skipped to keep the pace).
+
+Turn all loops off with `animations: false` in `config.yaml` (see [Configuration](configuration.md)). The display then shows only still pictures. `url` pages and the `energy` page get no loops; the moving arrows of the `energy` page work in a different way and have their own option `animate`. The preview in the server's web page shows the still picture.
+
+### Previewing a loop
+
+In a copy of the repository, `tools/loop_sim.py` renders pages as an animated PNG, the way the display would play them, and prints the size of each loop:
+
+```sh
+server/.venv/bin/python tools/loop_sim.py /tmp/loops clock weather
+```
+
+It renders the samples from `tools/render_previews.py` (all of them when you give no name). To try your own page there, put its folder into `pages/` and add a sample with test data to `SAMPLES` in that file.
+
 ## Data pushed to the server
 
 Some data cannot be fetched by the server, because it only exists on another computer. Such a computer can push it to the server instead, and your page reads the latest push. This is meant for your home network (LAN) only.

@@ -2,6 +2,7 @@
 // Frame protocol client (spec 5.2): GET <server>/api/v1/frame?id=<chip id>&fw=<version>.
 // Normal mode only; safe mode never calls into this file.
 #include <Arduino.h>
+#include <ESP8266WiFi.h>
 
 #include "frame_poll.h"
 
@@ -25,3 +26,11 @@ struct FrameResult {
 // partially drawn frame. The arrows keep moving while the head is read and the body decoded
 // (displayAnimTick); only a 200 or 304 changes the running tracks.
 FrameResult fetchFrame(const char* serverUrl, const char* etag);
+
+// GET <server>/api/v1/loop/<hash> on an unconnected client, with the same base path, Host,
+// User-Agent and Basic auth as the frame request, and the same 8 s deadline and head limit.
+// Returns the HTTP status with *contentLength (-1 if absent or unusable) and leaves the client
+// at the first body byte, or a negative error as in FrameResult::status. The caller reads the
+// body and stops the client.
+int openLoopBlob(WiFiClient& client, const char* serverUrl, const char* hash,
+                 long* contentLength);

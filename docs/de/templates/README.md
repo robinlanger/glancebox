@@ -52,6 +52,12 @@ Zustand, Fortschritt, Restzeit, Fertig-Uhrzeit, Slicer-Vorschaubild und Temperat
 
 Wie viel von deinem KI-Abo oder -Budget verbraucht ist. Anbieter `claude`: das 5-Stunden- und das Wochenlimit deines Claude-Abos, geschickt von der Statuszeile von Claude Code. `anthropic-api`, `openai-api`, `xai-api`: API-Kosten des Monats oder das Prepaid-Guthaben. `copilot`: Verbrauch von GitHub Copilot gegen das Kontingent deines Abos. [Details](ai.md)
 
+### pet
+
+![Vorschau der Seite pet](../../img/templates/pet.png)
+
+Eine Pixel-Eule, die auf einem Laptop tippt, solange Claude Code arbeitet, und schläft, wenn es ruhig ist. Sie bewegt sich auf Displays, die Animationen abspielen. Braucht den Claude-Nutzungs-Hook der Seite `ai`. [Details](pet.md)
+
 ## Verkehr
 
 ### bahn

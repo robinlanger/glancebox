@@ -6,6 +6,7 @@
 #include "frame_client.h"
 #include "frame_poll.h"
 #include "http_head.h"
+#include "loop_player.h"
 #include "night.h"
 #include "portal.h"
 #include "rtc_boot.h"
@@ -75,6 +76,8 @@ void pollFrame() {
       etag[0] = '\0';  // the running arrows do not fit this frame: fetch it again
       refetch = true;
     }
+    // A 304 keeps the frame and its loop: a download that failed earlier is retried too.
+    if (status == 200 || status == 304) loopsFetchPending(settings.serverUrl);
   }
   const uint32_t now = millis();  // after the request, which may take seconds
   gb::PollOutcome o;
@@ -134,6 +137,7 @@ void setup() {
   displaySetBrightness(settings.brightness);
 
   portalRun(settings);
+  loopsBegin();  // after settingsLoad mounted LittleFS (or the portal formatted it)
   StatusProvider st;
   st.framesOk = []() { return framesOk; };
   st.frameErrors = []() { return frameErrors; };
@@ -179,6 +183,10 @@ void loop() {
 #endif
 
   if (static_cast<int32_t>(now - nextPollMs) >= 0) pollFrame();
+  if (loopsTakeRefetch()) {  // a loop file went bad: its regions show stale pixels
+    etag[0] = '\0';           // same way as an X-Anim mismatch: fetch the whole frame now
+    nextPollMs = millis();
+  }
   updateBacklight(millis());
   delay(1);  // yield: watchdog, Wi-Fi stack
 }

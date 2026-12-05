@@ -1,5 +1,6 @@
 #include <unity.h>
 
+#include <cstdio>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -9,6 +10,7 @@
 #include "boot_guard.h"
 #include "frame_poll.h"
 #include "http_head.h"
+#include "loops.h"
 #include "ota_check.h"
 #include "night.h"
 #include "ota_flow.h"
@@ -1415,6 +1417,150 @@ void test_anim_clip_overflow_falls_back_to_whole_block() {
 
 namespace {
 
+// Cell-by-cell check without an assert per cell (fast enough for many random cases).
+bool exactCover(const gb::AnimRect& block, const gb::AnimRect* holes, size_t nHoles,
+                const gb::AnimRect* parts, size_t n) {
+  for (size_t i = 0; i < n; ++i) {
+    const gb::AnimRect& p = parts[i];
+    if (p.w <= 0 || p.h <= 0 || p.x < block.x || p.x + p.w > block.x + block.w ||
+        p.y < block.y || p.y + p.h > block.y + block.h) {
+      return false;
+    }
+  }
+  for (int y = block.y; y < block.y + block.h; ++y) {
+    for (int x = block.x; x < block.x + block.w; ++x) {
+      bool inHole = false;
+      for (size_t k = 0; k < nHoles; ++k) inHole = inHole || inside(holes[k], x, y);
+      int covered = 0;
+      for (size_t i = 0; i < n; ++i) covered += inside(parts[i], x, y) ? 1 : 0;
+      if (covered != (inHole ? 0 : 1)) return false;
+    }
+  }
+  return true;
+}
+
+// All rows of block as spans (animRowSpans with cap nHoles + 1) into out; false if a row
+// needs more than nHoles + 1 spans.
+bool rowSpans(const gb::AnimRect& block, const gb::AnimRect* holes, size_t nHoles,
+              gb::AnimRect* out, size_t* n) {
+  *n = 0;
+  for (int y = block.y; y < block.y + block.h; ++y) {
+    gb::AnimRect row[16];
+    const size_t m = gb::animRowSpans(block, holes, nHoles, y, row, nHoles + 1);
+    if (m > nHoles + 1) return false;
+    for (size_t i = 0; i < m; ++i) out[(*n)++] = row[i];
+  }
+  return true;
+}
+
+uint32_t lcg(uint32_t* state) {
+  *state = *state * 1664525u + 1013904223u;
+  return *state >> 8;
+}
+
+}  // namespace
+
+void test_anim_row_spans() {
+  gb::AnimRect out[4];
+  const gb::AnimRect block = rect(32, 48, 16, 16);
+  const gb::AnimRect holes[] = {rect(36, 40, 4, 20), rect(44, 50, 10, 4), rect(30, 50, 3, 1)};
+  // row 50: hole 2 cuts 32, hole 0 cuts 36..39, hole 1 cuts 44..47 (and reaches past the block)
+  TEST_ASSERT_EQUAL(2, gb::animRowSpans(block, holes, 3, 50, out, 4));
+  TEST_ASSERT_EQUAL_INT16(33, out[0].x);
+  TEST_ASSERT_EQUAL_INT16(3, out[0].w);
+  TEST_ASSERT_EQUAL_INT16(50, out[0].y);
+  TEST_ASSERT_EQUAL_INT16(1, out[0].h);
+  TEST_ASSERT_EQUAL_INT16(40, out[1].x);
+  TEST_ASSERT_EQUAL_INT16(4, out[1].w);
+  // row 49: only hole 0: two spans
+  TEST_ASSERT_EQUAL(2, gb::animRowSpans(block, holes, 3, 49, out, 4));
+  TEST_ASSERT_EQUAL_INT16(32, out[0].x);
+  TEST_ASSERT_EQUAL_INT16(4, out[0].w);
+  TEST_ASSERT_EQUAL_INT16(40, out[1].x);
+  TEST_ASSERT_EQUAL_INT16(8, out[1].w);
+  // row 60: hole 0 ends at row 59: the whole row
+  TEST_ASSERT_EQUAL(1, gb::animRowSpans(block, holes, 3, 60, out, 4));
+  TEST_ASSERT_EQUAL_INT16(16, out[0].w);
+  // outside the block, cap 0
+  TEST_ASSERT_EQUAL(0, gb::animRowSpans(block, holes, 3, 47, out, 4));
+  TEST_ASSERT_EQUAL(0, gb::animRowSpans(block, holes, 3, 64, out, 4));
+  TEST_ASSERT_EQUAL(0, gb::animRowSpans(block, holes, 3, 50, out, 0));
+  // a hole over the whole row
+  const gb::AnimRect wide = rect(0, 52, 240, 2);
+  TEST_ASSERT_EQUAL(0, gb::animRowSpans(block, &wide, 1, 53, out, 4));
+  // cap too small for a middle hole: the whole row, no pixel lost
+  const gb::AnimRect mid = rect(38, 48, 2, 16);
+  TEST_ASSERT_EQUAL(1, gb::animRowSpans(block, &mid, 1, 55, out, 1));
+  TEST_ASSERT_EQUAL_INT16(32, out[0].x);
+  TEST_ASSERT_EQUAL_INT16(16, out[0].w);
+}
+
+void test_anim_clip_eight_holes_known_overflows() {
+  // Layouts found by a hill-climbing search within the device limits (tracks: w >= 16,
+  // 8 <= h <= 32, rows apart; loop regions: at least 4x4, apart; tracks and loop regions may
+  // overlap). animClipExact needs 21 and 27 parts: more than kAnimClipMax.
+  const gb::AnimRect block = rect(32, 48, 16, 16);
+  const gb::AnimRect loopsOnly[] = {rect(27, 53, 6, 4), rect(46, 52, 7, 4), rect(34, 51, 4, 9),
+                                    rect(40, 50, 4, 13)};
+  const gb::AnimRect mixed[] = {rect(47, 23, 39, 28), rect(-3, 63, 37, 24), rect(46, 53, 16, 8),
+                                rect(13, 55, 20, 7),  rect(40, 60, 4, 6),   rect(35, 49, 4, 20),
+                                rect(40, 50, 5, 7)};
+  const struct {
+    const gb::AnimRect* holes;
+    size_t n;
+  } cases[] = {{loopsOnly, 4}, {mixed, 7}};
+  for (const auto& c : cases) {
+    gb::AnimRect parts[gb::kAnimClipMax];
+    size_t n = 99;
+    TEST_ASSERT_FALSE(gb::animClipExact(block, c.holes, c.n, parts, gb::kAnimClipMax, &n));
+    TEST_ASSERT_EQUAL(1, gb::animClip(block, c.holes, c.n, parts, gb::kAnimClipMax));
+    gb::AnimRect rows[16 * 9];
+    size_t m = 0;
+    TEST_ASSERT_TRUE(rowSpans(block, c.holes, c.n, rows, &m));
+    assertExactCover(block, c.holes, c.n, rows, m);
+  }
+}
+
+void test_anim_clip_eight_holes_random() {
+  // Up to 8 holes of any size (up to 24 px, some empty), overlapping each other or not, around
+  // 16x16, 16x8 and 8x8 blocks. animClipExact is exact whenever it succeeds; row spans are
+  // always exact and never need more than nHoles + 1 per row.
+  const gb::AnimRect blocks[] = {rect(32, 48, 16, 16), rect(64, 16, 16, 8), rect(8, 200, 8, 8)};
+  uint32_t state = 12345;
+  int clipBad = 0, rowsBad = 0, overflows = 0;
+  for (int it = 0; it < 6000; ++it) {
+    const gb::AnimRect& block = blocks[it % 3];
+    gb::AnimRect holes[8];
+    const size_t nHoles = 1 + lcg(&state) % 8;
+    for (size_t k = 0; k < nHoles; ++k) {
+      // Half the cases small holes (0..7 px), which split a block into the most parts.
+      const uint32_t range = it % 2 == 0 ? 8 : 25;
+      const int w = static_cast<int>(lcg(&state) % range);  // 0: empty hole
+      const int h = static_cast<int>(lcg(&state) % range);
+      const int x = block.x - w + static_cast<int>(lcg(&state) % (block.w + w + 1));
+      const int y = block.y - h + static_cast<int>(lcg(&state) % (block.h + h + 1));
+      holes[k] = rect(x, y, w, h);
+    }
+    gb::AnimRect parts[gb::kAnimClipMax];
+    size_t n = 0;
+    if (gb::animClipExact(block, holes, nHoles, parts, gb::kAnimClipMax, &n)) {
+      if (!exactCover(block, holes, nHoles, parts, n)) ++clipBad;
+    } else {
+      ++overflows;
+    }
+    gb::AnimRect rows[16 * 9];
+    size_t m = 0;
+    if (!rowSpans(block, holes, nHoles, rows, &m) || !exactCover(block, holes, nHoles, rows, m)) {
+      ++rowsBad;
+    }
+  }
+  TEST_ASSERT_EQUAL_INT(0, clipBad);
+  TEST_ASSERT_EQUAL_INT(0, rowsBad);
+  TEST_ASSERT_TRUE(overflows > 0);  // the fallback path is really exercised
+}
+
+namespace {
+
 const uint16_t kBg = 0x0862;     // #0b0d12
 const uint16_t kTrack = 0x2147;  // #232a38
 
@@ -2105,6 +2251,501 @@ void test_access_success_resets_counter() {
   TEST_ASSERT_FALSE(t.locked(1000));
 }
 
+// ---- X-Loop (loops.h) ----
+
+bool loopOk(const char* v, gb::LoopSpec* s) { return gb::parseLoop(v, strlen(v), s); }
+
+const char kFourLoops[] =
+    "1;0123456789abcdef;4688;cbf43926;"
+    "0,0,8,4,2,250,4,1;"            // 32 + 2*4*4 = 64
+    "20,0,16,16,4,100,8,2;"         // 512 + 4*8*8 = 768
+    "40,40,128,128,6,160,4,4;"      // 32 + 6*32*16 = 3104
+    "200,200,40,40,48,2000,4,8";    // 32 + 48*5*3 = 752
+
+void test_loop_parse_one_region() {
+  // 8x4, 2 frames, 4 bpp, scale 1 -> 32 + 2*4*4 = 64 bytes
+  const char* v = "1;0123456789abcdef;64;00c0ffee;10,20,8,4,2,250,4,1";
+  gb::LoopSpec s;
+  TEST_ASSERT_TRUE(gb::parseLoop(v, strlen(v), &s));
+  TEST_ASSERT_EQUAL_UINT8(1, s.count);
+  TEST_ASSERT_EQUAL_STRING("0123456789abcdef", s.hash);
+  TEST_ASSERT_EQUAL_HEX32(0x00c0ffee, s.crc);
+  TEST_ASSERT_EQUAL_UINT32(64, s.bytes);
+  const gb::LoopRegion& r = s.regions[0];
+  TEST_ASSERT_EQUAL(10, r.x);
+  TEST_ASSERT_EQUAL(20, r.y);
+  TEST_ASSERT_EQUAL(8, r.w);
+  TEST_ASSERT_EQUAL(4, r.h);
+  TEST_ASSERT_EQUAL_UINT8(2, r.frames);
+  TEST_ASSERT_EQUAL_UINT16(250, r.ms);
+  TEST_ASSERT_EQUAL_UINT8(4, r.bpp);
+  TEST_ASSERT_EQUAL_UINT8(1, s.regions[0].scale);
+  TEST_ASSERT_EQUAL_UINT32(4, gb::loopRowBytes(r));
+  TEST_ASSERT_EQUAL_UINT32(64, gb::loopRegionBytes(r));
+}
+
+void test_loop_parse_scaled_region() {
+  // 128x128 at scale 4: 32x32 stored pixels, 16 bytes per row -> 32 + 6*32*16 = 3104
+  const char* v = "1;ffffffffffffffff;3104;ffffffff;40,40,128,128,6,160,4,4";
+  gb::LoopSpec s;
+  TEST_ASSERT_TRUE(loopOk(v, &s));
+  TEST_ASSERT_EQUAL_UINT8(1, s.count);
+  TEST_ASSERT_EQUAL_HEX32(0xffffffff, s.crc);
+  TEST_ASSERT_EQUAL_UINT8(4, s.regions[0].scale);
+  TEST_ASSERT_EQUAL_UINT32(16, gb::loopRowBytes(s.regions[0]));
+  TEST_ASSERT_EQUAL_UINT32(3104, gb::loopRegionBytes(s.regions[0]));
+  // odd stored width at 4 bpp is padded: 40/8 = 5 pixels -> 3 bytes
+  gb::LoopRegion odd{0, 0, 40, 40, 2, 100, 4, 8};
+  TEST_ASSERT_EQUAL_UINT32(3, gb::loopRowBytes(odd));
+  TEST_ASSERT_EQUAL_UINT32(32 + 2 * 5 * 3, gb::loopRegionBytes(odd));
+}
+
+void test_loop_parse_four_regions() {
+  gb::LoopSpec s;
+  TEST_ASSERT_TRUE(loopOk(kFourLoops, &s));
+  TEST_ASSERT_EQUAL_UINT8(4, s.count);
+  TEST_ASSERT_EQUAL_UINT32(4688, s.bytes);
+  TEST_ASSERT_EQUAL_HEX32(0xcbf43926, s.crc);
+  TEST_ASSERT_EQUAL(20, s.regions[1].x);
+  TEST_ASSERT_EQUAL_UINT8(8, s.regions[1].bpp);
+  TEST_ASSERT_EQUAL_UINT8(2, s.regions[1].scale);
+  TEST_ASSERT_EQUAL_UINT8(48, s.regions[3].frames);
+  TEST_ASSERT_EQUAL_UINT16(2000, s.regions[3].ms);
+  TEST_ASSERT_EQUAL_UINT8(8, s.regions[3].scale);
+  uint32_t sum = 0;
+  for (uint8_t i = 0; i < s.count; ++i) sum += gb::loopRegionBytes(s.regions[i]);
+  TEST_ASSERT_EQUAL_UINT32(s.bytes, sum);
+}
+
+void test_loop_parse_rejects() {
+  const char* bad[] = {
+      "2;0123456789abcdef;64;00c0ffee;10,20,8,4,2,250,4,1",   // version 2
+      "1;0123456789abcde;64;00c0ffee;10,20,8,4,2,250,4,1",    // 15-char hash
+      "1;0123456789abcdef0;64;00c0ffee;10,20,8,4,2,250,4,1",  // 17-char hash
+      "1;0123456789ABCDEF;64;00c0ffee;10,20,8,4,2,250,4,1",   // uppercase hash
+      "1;0123456789abcdef;65;00c0ffee;10,20,8,4,2,250,4,1",   // bytes mismatch
+      "1;0123456789abcdef;160001;00c0ffee;10,20,8,4,2,250,4,1",
+      "1;0123456789abcdef;173312;00c0ffee;0,0,240,240,3,100,8,1",  // sum matches, over limit
+      ("1;0123456789abcdef;320;00c0ffee;0,0,8,4,2,250,4,1;10,0,8,4,2,250,4,1;"
+       "20,0,8,4,2,250,4,1;30,0,8,4,2,250,4,1;40,0,8,4,2,250,4,1"),  // 5 regions
+      "1;0123456789abcdef;48;00c0ffee;10,20,8,4,1,250,4,1",    // frames 1
+      "1;0123456789abcdef;816;00c0ffee;10,20,8,4,49,250,4,1",  // frames 49
+      "1;0123456789abcdef;64;00c0ffee;10,20,8,4,2,39,4,1",     // ms 39
+      "1;0123456789abcdef;64;00c0ffee;10,20,8,4,2,2001,4,1",   // ms 2001
+      "1;0123456789abcdef;24;00c0ffee;10,20,8,4,2,250,2,1",    // bpp 2
+      "1;0123456789abcdef;64;00c0ffee;10,20,8,4,2,250,4,0",    // scale 0
+      "1;0123456789abcdef;36;00c0ffee;10,20,18,18,2,250,4,9",  // scale 9
+      "1;0123456789abcdef;40;00c0ffee;10,20,9,4,2,250,4,2",    // w % scale != 0
+      "1;0123456789abcdef;34;00c0ffee;10,20,4,6,2,250,4,4",    // h % scale != 0
+      "1;0123456789abcdef;64;00c0ffee;233,20,8,4,2,250,4,1",   // x+w 241
+      "1;0123456789abcdef;64;00c0ffee;10,237,8,4,2,250,4,1",   // y+h 241
+      "1;0123456789abcdef;48;00c0ffee;10,20,3,4,2,250,4,1",    // w 3
+      "1;0123456789abcdef;56;00c0ffee;10,20,8,3,2,250,4,1",    // h 3
+      "1;0123456789abcdef;64;00c0ffee;10,20,8,4,2,250,4,1;",   // trailing ';'
+      "",                                                       // empty value
+      "1;0123456789abcdef;64;10,20,8,4,2,250,4,1",              // missing crc field
+      "1;0123456789abcdef;64;00C0FFEE;10,20,8,4,2,250,4,1",    // uppercase crc
+      "1;0123456789abcdef;64;0c0ffee;10,20,8,4,2,250,4,1",     // 7-digit crc
+      "1;0123456789abcdef;64;00c0ffee",                         // no region
+      "1;0123456789abcdef;64;00c0ffee;",                        // empty region
+      "1;0123456789abcdef;64;00c0ffee;10,20,8,4,2,250,4",      // 7 fields
+      "1;0123456789abcdef;64;00c0ffee;10,20,8,4,2,250,4,1,1",  // 9 fields
+      "1;0123456789abcdef;064;00c0ffee;10,20,8,4,2,250,4,1",   // leading zero
+      "1;0123456789abcdef;64;00c0ffee;10,-20,8,4,2,250,4,1",   // sign
+      "1;0123456789abcdef;64;00c0ffee;10, 20,8,4,2,250,4,1",   // blank inside
+      "01;0123456789abcdef;64;00c0ffee;10,20,8,4,2,250,4,1",   // version 01
+  };
+  for (const char* v : bad) {
+    gb::LoopSpec s;
+    TEST_ASSERT_TRUE(loopOk(kFourLoops, &s));  // a previous value must not survive
+    TEST_ASSERT_FALSE_MESSAGE(loopOk(v, &s), v);
+    TEST_ASSERT_EQUAL_UINT8_MESSAGE(0, s.count, v);
+  }
+  // exactly the blob limit: 512 + 32*28*178 = 160000
+  gb::LoopSpec s;
+  TEST_ASSERT_TRUE(loopOk("1;0123456789abcdef;160000;00c0ffee;0,0,178,28,32,100,8,1", &s));
+  // len is honoured: the same value cut before the last digit is invalid
+  const char* v = "1;0123456789abcdef;64;00c0ffee;10,20,8,4,2,250,4,1";
+  TEST_ASSERT_FALSE(gb::parseLoop(v, strlen(v) - 1, &s));
+  TEST_ASSERT_FALSE(gb::parseLoop(nullptr, 0, &s));
+  TEST_ASSERT_FALSE(gb::parseLoop(v, strlen(v), nullptr));
+}
+
+void test_loop_crc_matches_zlib() {
+  const uint8_t* d = reinterpret_cast<const uint8_t*>("123456789");
+  TEST_ASSERT_EQUAL_HEX32(0xCBF43926, gb::loopCrc(0, d, 9));
+  TEST_ASSERT_EQUAL_HEX32(0xCBF43926, gb::loopCrc(gb::loopCrc(0, d, 4), d + 4, 5));
+  TEST_ASSERT_EQUAL_HEX32(0, gb::loopCrc(0, d, 0));
+  const uint8_t zeros[4] = {0, 0, 0, 0};
+  TEST_ASSERT_EQUAL_HEX32(0x2144DF1C, gb::loopCrc(0, zeros, 4));  // zlib.crc32(b"\0" * 4)
+}
+
+void test_loop_expand_row_4bpp_scale1() {
+  const uint16_t pal[16] = {0x1111, 0x2222, 0x3333, 0x4444, 0, 0, 0, 0,
+                            0,      0,      0,      0,      0, 0, 0, 0xFFFF};
+  const uint8_t src[2] = {0x01, 0x20};
+  gb::LoopRegion r{0, 0, 3, 4, 2, 100, 4, 1};
+  uint16_t out[4] = {0xAAAA, 0xAAAA, 0xAAAA, 0xAAAA};
+  gb::loopExpandRow(src, r, pal, out);
+  TEST_ASSERT_EQUAL_HEX16(0x1111, out[0]);
+  TEST_ASSERT_EQUAL_HEX16(0x2222, out[1]);
+  TEST_ASSERT_EQUAL_HEX16(0x3333, out[2]);
+  TEST_ASSERT_EQUAL_HEX16(0xAAAA, out[3]);  // exactly r.w pixels written
+  const uint8_t last[1] = {0xF0};
+  gb::LoopRegion one{0, 0, 2, 4, 2, 100, 4, 1};
+  gb::loopExpandRow(last, one, pal, out);
+  TEST_ASSERT_EQUAL_HEX16(0xFFFF, out[0]);
+  TEST_ASSERT_EQUAL_HEX16(0x1111, out[1]);
+}
+
+void test_loop_expand_row_8bpp_scale4() {
+  uint16_t pal[256];
+  for (int i = 0; i < 256; ++i) pal[i] = static_cast<uint16_t>(i * 257);
+  const uint8_t src[2] = {3, 200};
+  gb::LoopRegion r{0, 0, 8, 8, 2, 100, 8, 4};
+  uint16_t out[9];
+  for (uint16_t& p : out) p = 0xBEEF;
+  gb::loopExpandRow(src, r, pal, out);
+  for (int i = 0; i < 4; ++i) TEST_ASSERT_EQUAL_HEX16(pal[3], out[i]);
+  for (int i = 4; i < 8; ++i) TEST_ASSERT_EQUAL_HEX16(pal[200], out[i]);
+  TEST_ASSERT_EQUAL_HEX16(0xBEEF, out[8]);
+}
+
+// Hash number i as 16 hex characters.
+void loopHash(int i, char out[17]) { snprintf(out, 17, "%016x", i); }
+
+// Fills the cache with kLoopMaxFiles entries 0..7 of `bytes` each, in that order.
+void fillLoopCache(gb::LoopCache* c, uint32_t bytes) {
+  c->clear();
+  char h[17];
+  for (int i = 0; i < gb::kLoopMaxFiles; ++i) {
+    loopHash(i, h);
+    TEST_ASSERT_TRUE(c->add(h, bytes));
+  }
+}
+
+constexpr uint32_t kRoomyFs = 2000000;
+
+void test_loop_cache_lru_victim() {
+  gb::LoopCache c;
+  fillLoopCache(&c, 1000);
+  TEST_ASSERT_EQUAL_UINT8(gb::kLoopMaxFiles, c.count());
+  char h[17], out[17];
+  loopHash(0, h);
+  c.touch(h);  // 0 is now the most recently used, 1 the least
+  TEST_ASSERT_TRUE(c.victim(1000, kRoomyFs, nullptr, out));
+  loopHash(1, h);
+  TEST_ASSERT_EQUAL_STRING(h, out);
+  c.remove(out);
+  TEST_ASSERT_EQUAL_UINT8(gb::kLoopMaxFiles - 1, c.count());
+  TEST_ASSERT_FALSE(c.victim(1000, kRoomyFs, nullptr, out));  // room for one more
+  // re-adding an existing hash counts as use, not as a new entry
+  loopHash(2, h);
+  TEST_ASSERT_TRUE(c.add(h, 1000));
+  TEST_ASSERT_EQUAL_UINT8(gb::kLoopMaxFiles - 1, c.count());
+  loopHash(9, h);
+  TEST_ASSERT_TRUE(c.add(h, 1000));
+  TEST_ASSERT_TRUE(c.victim(1000, kRoomyFs, nullptr, out));
+  loopHash(3, h);
+  TEST_ASSERT_EQUAL_STRING(h, out);
+}
+
+void test_loop_cache_never_names_keep() {
+  gb::LoopCache c;
+  fillLoopCache(&c, 1000);
+  char keep[17], h[17], out[17];
+  loopHash(0, keep);
+  TEST_ASSERT_TRUE(c.victim(1000, kRoomyFs, keep, out));
+  loopHash(1, h);
+  TEST_ASSERT_EQUAL_STRING(h, out);
+  // only keep left: nothing to delete even though the file system is too full
+  c.clear();
+  TEST_ASSERT_TRUE(c.add(keep, 1000));
+  TEST_ASSERT_FALSE(c.victim(1000, 0, keep, out));
+  TEST_ASSERT_TRUE(c.victim(1000, 0, nullptr, out));
+  TEST_ASSERT_EQUAL_STRING(keep, out);
+}
+
+void test_loop_cache_victim_for_fs_reserve_and_sum() {
+  gb::LoopCache c;
+  char a[17], b[17], out[17];
+  loopHash(0xa, a);
+  loopHash(0xb, b);
+  TEST_ASSERT_FALSE(c.victim(160000, 0, nullptr, out));  // empty: nothing to delete
+  TEST_ASSERT_TRUE(c.add(a, 100000));
+  TEST_ASSERT_TRUE(c.add(b, 100000));
+  // file system: need + reserve must stay free
+  TEST_ASSERT_FALSE(c.victim(160000, 160000 + gb::kLoopFsReserve, nullptr, out));
+  TEST_ASSERT_TRUE(c.victim(160000, 160000 + gb::kLoopFsReserve - 1, nullptr, out));
+  TEST_ASSERT_EQUAL_STRING(a, out);
+  TEST_ASSERT_TRUE(c.victim(160000, 1000, b, out));
+  TEST_ASSERT_EQUAL_STRING(a, out);
+  // sum of the cached files: at most kLoopCacheBytes
+  c.clear();
+  TEST_ASSERT_TRUE(c.add(a, 300000));
+  TEST_ASSERT_TRUE(c.add(b, 140000));
+  TEST_ASSERT_FALSE(c.victim(160000, kRoomyFs, nullptr, out));  // exactly 600000
+  TEST_ASSERT_TRUE(c.victim(160001, kRoomyFs, nullptr, out));
+  TEST_ASSERT_EQUAL_STRING(a, out);
+  c.touch(a);
+  TEST_ASSERT_TRUE(c.victim(160001, kRoomyFs, nullptr, out));
+  TEST_ASSERT_EQUAL_STRING(b, out);
+  // no overflow with absurd values
+  TEST_ASSERT_TRUE(c.victim(0xFFFFFFFFu, 0xFFFFFFFFu, nullptr, out));
+}
+
+void test_loop_cache_has_checks_size() {
+  gb::LoopCache c;
+  char a[17];
+  loopHash(0xa, a);
+  TEST_ASSERT_FALSE(c.has(a, 100));
+  TEST_ASSERT_TRUE(c.add(a, 100));
+  TEST_ASSERT_TRUE(c.has(a, 100));
+  TEST_ASSERT_FALSE(c.has(a, 101));
+  TEST_ASSERT_TRUE(c.add(a, 101));  // same hash, new size: replaced
+  TEST_ASSERT_EQUAL_UINT8(1, c.count());
+  TEST_ASSERT_TRUE(c.has(a, 101));
+  c.remove(a);
+  TEST_ASSERT_FALSE(c.has(a, 101));
+  TEST_ASSERT_EQUAL_UINT8(0, c.count());
+  c.remove(a);  // unknown hash: no effect
+  TEST_ASSERT_FALSE(c.add("0123456789ABCDEF", 1));
+  TEST_ASSERT_FALSE(c.add("0123456789abcde", 1));
+  TEST_ASSERT_FALSE(c.add("0123456789abcdef0", 1));
+  TEST_ASSERT_FALSE(c.add("0123456789abcdeg", 1));
+  TEST_ASSERT_FALSE(c.add(nullptr, 1));
+  TEST_ASSERT_EQUAL_UINT8(0, c.count());
+  fillLoopCache(&c, 1);
+  char h[17];
+  loopHash(99, h);
+  TEST_ASSERT_FALSE(c.add(h, 1));  // full
+  TEST_ASSERT_EQUAL_UINT8(gb::kLoopMaxFiles, c.count());
+}
+
+void test_loop_spec_equal() {
+  gb::LoopSpec a, b;
+  TEST_ASSERT_TRUE(loopOk(kFourLoops, &a));
+  TEST_ASSERT_TRUE(loopOk(kFourLoops, &b));
+  TEST_ASSERT_TRUE(gb::loopSpecEqual(a, b));
+  // the same blob at another place: the hash alone does not tell
+  b.regions[0].x = 4;
+  TEST_ASSERT_FALSE(gb::loopSpecEqual(a, b));
+  // every field of every region counts
+  for (int region = 0; region < 4; ++region) {
+    for (int field = 0; field < 8; ++field) {
+      TEST_ASSERT_TRUE(loopOk(kFourLoops, &b));
+      gb::LoopRegion& r = b.regions[region];
+      switch (field) {
+        case 0: ++r.x; break;
+        case 1: ++r.y; break;
+        case 2: ++r.w; break;
+        case 3: ++r.h; break;
+        case 4: ++r.frames; break;
+        case 5: ++r.ms; break;
+        case 6: r.bpp = r.bpp == 4 ? 8 : 4; break;
+        default: ++r.scale; break;
+      }
+      TEST_ASSERT_FALSE(gb::loopSpecEqual(a, b));
+    }
+  }
+  TEST_ASSERT_TRUE(loopOk(kFourLoops, &b));
+  b.hash[15] = '0';
+  TEST_ASSERT_FALSE(gb::loopSpecEqual(a, b));
+  TEST_ASSERT_TRUE(loopOk(kFourLoops, &b));
+  b.crc ^= 1;
+  TEST_ASSERT_FALSE(gb::loopSpecEqual(a, b));
+  TEST_ASSERT_TRUE(loopOk(kFourLoops, &b));
+  b.bytes += 1;
+  TEST_ASSERT_FALSE(gb::loopSpecEqual(a, b));
+  TEST_ASSERT_TRUE(loopOk(kFourLoops, &b));
+  b.count = 3;
+  TEST_ASSERT_FALSE(gb::loopSpecEqual(a, b));
+  // regions beyond count do not matter
+  gb::LoopSpec c = a, d = a;
+  c.count = d.count = 1;
+  d.regions[3].x = 0;
+  TEST_ASSERT_TRUE(gb::loopSpecEqual(c, d));
+}
+
+void test_loop_frames_due_skips_frames_and_keeps_the_schedule() {
+  uint32_t due = 1000;
+  TEST_ASSERT_EQUAL_UINT32(0, gb::loopFramesDue(999, &due, 100));
+  TEST_ASSERT_EQUAL_UINT32(1000, due);
+  TEST_ASSERT_EQUAL_UINT32(1, gb::loopFramesDue(1000, &due, 100));
+  TEST_ASSERT_EQUAL_UINT32(1100, due);
+  TEST_ASSERT_EQUAL_UINT32(1, gb::loopFramesDue(1199, &due, 100));  // late, but within a frame
+  TEST_ASSERT_EQUAL_UINT32(1200, due);
+  TEST_ASSERT_EQUAL_UINT32(3, gb::loopFramesDue(1450, &due, 100));  // two frames skipped
+  TEST_ASSERT_EQUAL_UINT32(1500, due);  // the rhythm stays: no re-basing on the late tick
+  // millis() wraps
+  due = 0xFFFFFFF0u;
+  TEST_ASSERT_EQUAL_UINT32(0, gb::loopFramesDue(0xFFFFFFE0u, &due, 100));
+  TEST_ASSERT_EQUAL_UINT32(2, gb::loopFramesDue(0x60u, &due, 100));
+  TEST_ASSERT_EQUAL_UINT32(0xFFFFFFF0u + 200, due);
+}
+
+void test_loop_fetch_policy_twelve_writes_per_hour() {
+  gb::LoopFetchPolicy p;
+  const uint32_t t0 = 0xFFFFF000u;  // the hour crosses the millis() wrap
+  for (int i = 0; i < 12; ++i) {
+    TEST_ASSERT_TRUE(p.allow(t0 + i * 60000u));
+    p.onStart(t0 + i * 60000u);
+    p.onSuccess();
+  }
+  TEST_ASSERT_EQUAL_UINT8(12, p.startsInWindow());
+  TEST_ASSERT_FALSE(p.allow(t0 + 12 * 60000u));
+  TEST_ASSERT_FALSE(p.allow(t0 + 3600000u - 1));
+  TEST_ASSERT_TRUE(p.allow(t0 + 3600000u));  // the first start left the window
+  TEST_ASSERT_EQUAL_UINT8(11, p.startsInWindow());
+  p.onStart(t0 + 3600000u);
+  TEST_ASSERT_FALSE(p.allow(t0 + 3600000u + 59999u));
+  TEST_ASSERT_TRUE(p.allow(t0 + 3660000u));  // sliding: the second start left too
+  p.expire(t0 + 10 * 3600000u);
+  TEST_ASSERT_EQUAL_UINT8(0, p.startsInWindow());
+  // onStart without allow never grows beyond the ring
+  for (int i = 0; i < 20; ++i) p.onStart(t0 + 11 * 3600000u + i);
+  TEST_ASSERT_EQUAL_UINT8(12, p.startsInWindow());
+}
+
+void test_loop_fetch_policy_wait_doubles_after_failures() {
+  gb::LoopFetchPolicy p;
+  TEST_ASSERT_EQUAL_UINT32(0, p.waitMs());
+  uint32_t now = 1000;
+  const uint32_t waits[] = {30000, 60000, 120000, 240000, 480000, 960000, 1800000, 1800000};
+  for (uint32_t w : waits) {
+    TEST_ASSERT_TRUE(p.allow(now));
+    p.onFailure(now);  // no answer: no start, only the wait
+    TEST_ASSERT_EQUAL_UINT32(w, p.waitMs());
+    TEST_ASSERT_FALSE(p.allow(now + w - 1));
+    now += w;
+  }
+  for (int i = 0; i < 300; ++i) p.onFailure(now);  // saturates, stays at the cap
+  TEST_ASSERT_EQUAL_UINT32(1800000, p.waitMs());
+  p.onSuccess();
+  TEST_ASSERT_EQUAL_UINT32(0, p.waitMs());
+  TEST_ASSERT_TRUE(p.allow(now));
+  // the wait is wrap-safe
+  gb::LoopFetchPolicy q;
+  q.onFailure(0xFFFFFFFFu - 1000);
+  TEST_ASSERT_FALSE(q.allow(28000));
+  TEST_ASSERT_TRUE(q.allow(29000));
+}
+
+// Golden vector shared with server/tests/test_loops.py (test_golden_vector): both files must
+// hold exactly these values. Region A: 5x4 at 4 bpp (odd stored width, padded rows), region B:
+// 4x4 at 8 bpp and scale 2 (2x2 stored pixels); two frames each.
+const char kGoldenHeader[] =
+    "1;f24e8041d396848a;576;432975eb;0,0,5,4,2,250,4,1;10,0,4,4,2,250,8,2";
+const char kGoldenPalette[] = "ffffe00700f81f00";  // white, green, red, blue, black; then zeros
+const char kGoldenARows[] = "213040213040213040213040" "403120403120403120403120";
+const char kGoldenBRows[] = "0201" "0300" "0003" "0102";
+
+void appendHex(std::vector<uint8_t>* out, const char* hex) {
+  for (size_t i = 0; hex[i] != '\0' && hex[i + 1] != '\0'; i += 2) {
+    unsigned v = 0;
+    sscanf(hex + i, "%2x", &v);
+    out->push_back(static_cast<uint8_t>(v));
+  }
+}
+
+std::vector<uint8_t> goldenBlob() {
+  std::vector<uint8_t> b;
+  appendHex(&b, kGoldenPalette);
+  b.resize(32, 0);
+  appendHex(&b, kGoldenARows);
+  appendHex(&b, kGoldenPalette);
+  b.resize(32 + 24 + 512, 0);
+  appendHex(&b, kGoldenBRows);
+  return b;
+}
+
+void test_loop_golden_vector() {
+  gb::LoopSpec s;
+  TEST_ASSERT_TRUE(loopOk(kGoldenHeader, &s));
+  TEST_ASSERT_EQUAL_UINT8(2, s.count);
+  const std::vector<uint8_t> blob = goldenBlob();
+  TEST_ASSERT_EQUAL_UINT32(576, blob.size());
+  TEST_ASSERT_EQUAL_UINT32(s.bytes, blob.size());
+  TEST_ASSERT_EQUAL_HEX32(s.crc, gb::loopCrc(0, blob.data(), blob.size()));
+  // the palettes as the player reads them: little-endian RGB565
+  uint16_t pal[256];
+  const gb::LoopRegion& a = s.regions[0];
+  const gb::LoopRegion& b = s.regions[1];
+  memcpy(pal, blob.data(), 32);
+  uint16_t line[8];
+  gb::loopExpandRow(blob.data() + 32, a, pal, line);  // frame 0, row 0
+  const uint16_t a0[5] = {0xF800, 0x07E0, 0x001F, 0xFFFF, 0x0000};
+  TEST_ASSERT_EQUAL_HEX16_ARRAY(a0, line, 5);
+  const uint32_t aFrame1 = 32 + 4 * gb::loopRowBytes(a);
+  gb::loopExpandRow(blob.data() + aFrame1, a, pal, line);  // frame 1, row 0
+  const uint16_t a1[5] = {0x0000, 0xFFFF, 0x001F, 0x07E0, 0xF800};
+  TEST_ASSERT_EQUAL_HEX16_ARRAY(a1, line, 5);
+  const uint32_t bBase = gb::loopRegionBytes(a);
+  memcpy(pal, blob.data() + bBase, 512);
+  gb::loopExpandRow(blob.data() + bBase + 512, b, pal, line);  // frame 0, row 0
+  const uint16_t b0[4] = {0xF800, 0xF800, 0x07E0, 0x07E0};
+  TEST_ASSERT_EQUAL_HEX16_ARRAY(b0, line, 4);
+  gb::loopExpandRow(blob.data() + bBase + 512 + gb::loopRowBytes(b), b, pal, line);  // row 1
+  const uint16_t b1[4] = {0x001F, 0x001F, 0xFFFF, 0xFFFF};
+  TEST_ASSERT_EQUAL_HEX16_ARRAY(b1, line, 4);
+}
+
+void test_head_with_x_loop() {
+  // The longest X-Anim, the longest four-region X-Loop and every header the server sends.
+  std::string anim = "1;0b0d12;232a38";
+  const int ys[] = {10, 50, 90, 130};
+  for (int y : ys) anim += ";100," + std::to_string(y) + ",140,32,l,ffffff,200";
+  const std::string loop =
+      "1;0123456789abcdef;45248;0123abcd;"  // 4 * (512 + 48*15*15)
+      "0,0,120,120,48,2000,8,8;120,0,120,120,48,2000,8,8;"
+      "0,120,120,120,48,2000,8,8;120,120,120,120,48,2000,8,8";
+  const std::string head =
+      "HTTP/1.1 200 OK\r\n"
+      "date: Sat, 05 Dec 2026 12:00:00 GMT\r\n"
+      "server: uvicorn\r\n"
+      "etag: \"0123456789abcdef0123456789abcdef\"\r\n"
+      "x-next-in: 3600\r\n"
+      "cache-control: no-store\r\n"
+      "x-local-time: 23:59:59\r\n"
+      "x-anim: " + anim + "\r\n"
+      "x-loop: " + loop + "\r\n"
+      "content-length: 24576\r\n"
+      "content-type: image/jpeg\r\n"
+      "\r\n";
+  TEST_ASSERT_TRUE(head.size() <= gb::kMaxHeadBytes);
+  gb::HttpHead h;
+  TEST_ASSERT_TRUE(gb::parseHttpHead(head.data(), head.size(), &h));
+  TEST_ASSERT_EQUAL_UINT8(4, h.loop.count);
+  TEST_ASSERT_EQUAL_UINT32(45248, h.loop.bytes);
+  TEST_ASSERT_EQUAL_HEX32(0x0123abcd, h.loop.crc);
+  TEST_ASSERT_EQUAL_UINT8(4, h.anim.count);
+  TEST_ASSERT_EQUAL(24576, h.contentLength);
+  TEST_ASSERT_EQUAL(3600, h.nextIn);
+  // the absent header resets a value left over from the previous head
+  TEST_ASSERT_TRUE(parseHead("HTTP/1.1 304 Not Modified\r\n\r\n", &h));
+  TEST_ASSERT_EQUAL_UINT8(0, h.loop.count);
+}
+
+void test_head_bad_x_loop_keeps_head() {
+  gb::HttpHead h;
+  TEST_ASSERT_TRUE(parseHead("HTTP/1.1 200 OK\r\nETag: \"a\"\r\nX-Loop: 2;x\r\n"
+                             "Content-Length: 5\r\n\r\n", &h));
+  TEST_ASSERT_EQUAL_UINT8(0, h.loop.count);
+  TEST_ASSERT_EQUAL(200, h.status);
+  TEST_ASSERT_EQUAL(5, h.contentLength);
+  TEST_ASSERT_EQUAL_STRING("\"a\"", h.etag);
+  // repeated: dropped, also when the first one was invalid
+  const std::string one = std::string("X-Loop: ") + kFourLoops + "\r\n";
+  TEST_ASSERT_TRUE(parseHead(("HTTP/1.1 200 OK\r\n" + one + one + "\r\n").c_str(), &h));
+  TEST_ASSERT_EQUAL_UINT8(0, h.loop.count);
+  TEST_ASSERT_TRUE(parseHead(("HTTP/1.1 200 OK\r\nX-Loop: 9\r\n" + one + "\r\n").c_str(), &h));
+  TEST_ASSERT_EQUAL_UINT8(0, h.loop.count);
+  // name case and blanks around the value follow the other headers
+  TEST_ASSERT_TRUE(parseHead(("HTTP/1.1 200 OK\r\nx-LOOP:  " + std::string(kFourLoops) +
+                              "  \r\n\r\n").c_str(), &h));
+  TEST_ASSERT_EQUAL_UINT8(4, h.loop.count);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_boot_fresh_magic);
@@ -2211,6 +2852,9 @@ int main() {
   RUN_TEST(test_anim_clip_corner_holes);
   RUN_TEST(test_anim_clip_hole_outside);
   RUN_TEST(test_anim_clip_overflow_falls_back_to_whole_block);
+  RUN_TEST(test_anim_row_spans);
+  RUN_TEST(test_anim_clip_eight_holes_known_overflows);
+  RUN_TEST(test_anim_clip_eight_holes_random);
   RUN_TEST(test_anim_base_colors_match_rgb565);
   RUN_TEST(test_anim_new_track_starts_only_after_decode);
   RUN_TEST(test_anim_same_rect_keeps_running_with_new_values);
@@ -2254,5 +2898,23 @@ int main() {
   RUN_TEST(test_access_missing_header_does_not_count);
   RUN_TEST(test_access_wrong_password_counts_and_locks);
   RUN_TEST(test_access_success_resets_counter);
+  RUN_TEST(test_loop_parse_one_region);
+  RUN_TEST(test_loop_parse_scaled_region);
+  RUN_TEST(test_loop_parse_four_regions);
+  RUN_TEST(test_loop_parse_rejects);
+  RUN_TEST(test_loop_crc_matches_zlib);
+  RUN_TEST(test_loop_expand_row_4bpp_scale1);
+  RUN_TEST(test_loop_expand_row_8bpp_scale4);
+  RUN_TEST(test_loop_cache_lru_victim);
+  RUN_TEST(test_loop_cache_never_names_keep);
+  RUN_TEST(test_loop_cache_victim_for_fs_reserve_and_sum);
+  RUN_TEST(test_loop_cache_has_checks_size);
+  RUN_TEST(test_loop_spec_equal);
+  RUN_TEST(test_loop_frames_due_skips_frames_and_keeps_the_schedule);
+  RUN_TEST(test_loop_fetch_policy_twelve_writes_per_hour);
+  RUN_TEST(test_loop_fetch_policy_wait_doubles_after_failures);
+  RUN_TEST(test_loop_golden_vector);
+  RUN_TEST(test_head_with_x_loop);
+  RUN_TEST(test_head_bad_x_loop_keeps_head);
   return UNITY_END();
 }

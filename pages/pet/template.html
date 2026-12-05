@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block head %}
+<style>
+.stage{position:absolute;left:0;top:0;width:240px;height:200px;display:flex;align-items:center;justify-content:center;}
+/* One owl pixel is exactly scale x scale screen pixels, so the server can store every
+   scale-th pixel (data-scale) and the device scales it back up without losing anything. */
+.pet{width:{{ size }}px;height:{{ size }}px;background:url({{ sheet }}) 0 0/{{ size * frames }}px {{ size }}px;image-rendering:pixelated;animation:pet {{ ms }}ms steps({{ frames }}) infinite;}
+@keyframes pet{to{background-position:-{{ size * frames }}px 0;}}
+.label{position:absolute;left:0;top:200px;width:240px;height:40px;text-align:center;font-weight:700;font-size:17px;line-height:30px;}
+.label.working{color:var(--blue);}
+.label.sleeping{color:var(--muted);}
+.label.waiting{color:var(--red);}
+</style>
+{% endblock %}
+{% block body %}
+<div class="stage"><div class="pet" data-loop="{{ ms }}" data-fps="{{ fps }}" data-scale="{{ scale }}"></div></div>
+<div class="label {{ state }}">{{ text }}</div>
+{% endblock %}

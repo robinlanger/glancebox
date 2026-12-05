@@ -23,10 +23,11 @@ JpegStreamResult displayJpegStream(Stream& stream, size_t len, uint32_t deadline
 // ETag so the next request fetches the frame again.
 bool displayAnimNotModified(const gb::AnimSpec& anim);
 // Draws one frame of the running arrows when due (at most every gb::kAnimFrameMs) and the
-// backlight is on; otherwise returns at once. Only draws: no network or web server calls.
+// due frames of the playing loops (loopsTick) when the backlight is on; otherwise returns at
+// once. Only draws: no network or web server calls.
 void displayAnimTick();
 gb::AnimStats displayAnimStats();
-// Title (font 4) plus up to n lines (font 2), ASCII only. Stops all arrows first.
+// Title (font 4) plus up to n lines (font 2), ASCII only. Stops all arrows and loops first.
 void displayStatus(const char* title, const char* const* lines, size_t n);
 // Direct access for the spike test pattern.
 TFT_eSPI& displayTft();

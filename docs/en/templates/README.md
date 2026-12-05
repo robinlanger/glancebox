@@ -52,6 +52,12 @@ State, progress, time left, finish time, slicer preview and temperatures of one 
 
 How much of your AI plan or budget you have used. Provider `claude`: the 5-hour and weekly limits of your Claude plan, sent by Claude Code's status line. `anthropic-api`, `openai-api`, `xai-api`: API cost of the month or the prepaid balance. `copilot`: GitHub Copilot usage against your plan's allowance. [Details](ai.md)
 
+### pet
+
+![Preview of the pet page](../../img/templates/pet.png)
+
+A pixel owl that types on a laptop while Claude Code is working and sleeps when it is quiet. It moves on displays that play animations. Needs the Claude usage hook of the `ai` page. [Details](pet.md)
+
 ## Transport
 
 ### bahn

@@ -21,6 +21,7 @@ log = logging.getLogger(__name__)
 DEFAULT_INTERVAL = 30
 _TOP_LEVEL_KEYS = {
     "interval", "timezone", "lang", "pages", "custom_pages_dir", "push_key", "time_format",
+    "animations",
 }
 _RESERVED_PAGE_KEYS = {"type", "duration", "refresh", "time_format"}
 _ENV_REF = re.compile(r"^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$")
@@ -52,6 +53,7 @@ class AppConfig:
     pages_dirs: tuple[Path, ...]
     push_key: str | None = None
     time_format: str = "24h"
+    animations: bool = True  # False: no animated regions on any page
 
 
 def _builtin_pages_dir() -> Path:
@@ -161,6 +163,10 @@ def load_config(path: Path, defaults: Callable[[dict], dict] | None = None,
     _check_timezone(timezone)
     time_format = data.get("time_format")
     time_format = "24h" if time_format is None else _time_format(time_format, "")
+    animations = data.get("animations")
+    animations = True if animations is None else animations
+    if not isinstance(animations, bool):
+        raise ConfigError(f"animations must be true or false, got {animations!r}")
 
     raw_pages = data.get("pages")
     if not isinstance(raw_pages, list) or not raw_pages:
@@ -191,4 +197,5 @@ def load_config(path: Path, defaults: Callable[[dict], dict] | None = None,
         raise ConfigError("push_key must contain only ASCII characters (for example letters, "
                           "digits, - and _; openssl rand -hex 24 makes a good one)")
 
-    return AppConfig(interval, timezone, lang, pages, tuple(pages_dirs), push_key, time_format)
+    return AppConfig(interval, timezone, lang, pages, tuple(pages_dirs), push_key, time_format,
+                     animations)

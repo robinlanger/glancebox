@@ -23,8 +23,9 @@ Der Server prüft die Datei beim Start. Stimmt etwas nicht (Tippfehler bei einem
 | `timezone` | `Europe/Berlin` | Zeitzone für Uhren und Uhrzeiten auf Seiten (IANA-Name). |
 | `lang` | `de` | Standardsprache der mitgelieferten Seiten (`de` oder `en`). |
 | `time_format` | `24h` | `24h` oder `12h`. `12h` zeigt Uhrzeiten als `2:05 PM`, in beiden Sprachen: die Uhr in der Kopfzeile, die Seite clock, Abfahrts-, Fertig- und Reset-Zeiten, „Stand“-Texte. Dauern und Countdowns wie „in 2:13“ oder „12 min“ ändern sich nicht, `url`-Seiten auch nicht. Ein leerer Wert bedeutet `24h`. Jeder andere Wert stoppt den Server mit `time_format must be '24h' or '12h', got ...`. |
+| `animations` | `true` | `false` schaltet alle Animationen aus: keine Seite schickt animierte Bereiche, das Display zeigt nur das Standbild. Die laufenden Pfeile der Seite `energy` haben ihre eigene Option `animate`. Jeder andere Wert als `true` oder `false` stoppt den Server mit `animations must be true or false, got ...`. |
 | `custom_pages_dir` | nicht gesetzt | Ordner mit deinen eigenen Seitentypen. Relative Pfade gelten ab dem Ordner der Konfigurationsdatei. Er darf fehlen, der Server warnt dann im Log und nutzt nur die mitgelieferten Seiten. In Docker `/config/pages`. |
-| `push_key` | nicht gesetzt | Schlüssel für gepushte Daten (nötig für die `ai`-Seite mit Provider `claude`). Mindestens 16 Zeichen, nur ASCII (Buchstaben, Ziffern, `-`, `_`), erzeugen mit `openssl rand -hex 24`. Ohne ihn ist der Push-Endpunkt aus. Nur im Heimnetz (LAN) verwenden. In `.env` ablegen und `push_key: ${GLANCEBOX_PUSH_KEY}` schreiben. |
+| `push_key` | nicht gesetzt | Schlüssel für gepushte Daten (nötig für die `ai`-Seite mit Provider `claude` und die `pet`-Seite mit `state: auto`). Mindestens 16 Zeichen, nur ASCII (Buchstaben, Ziffern, `-`, `_`), erzeugen mit `openssl rand -hex 24`. Ohne ihn ist der Push-Endpunkt aus. Nur im Heimnetz (LAN) verwenden. In `.env` ablegen und `push_key: ${GLANCEBOX_PUSH_KEY}` schreiben. |
 | `pages` | Pflicht | Die Playlist, mindestens eine Seite. |
 
 Unbekannte Schlüssel auf oberster Ebene werden abgelehnt.
@@ -54,7 +55,7 @@ pages:
 
 | Schlüssel | Standard | Bedeutung |
 | --- | --- | --- |
-| `type` | Pflicht | Seitentyp: `url`, `bahn`, `clock`, `weather`, `kuma`, `homeassistant`, `energy`, `printer`, `ai` oder ein eigener. Die fertigen Seiten stehen im [Vorlagen-Katalog](templates/README.md). |
+| `type` | Pflicht | Seitentyp: `url`, `bahn`, `clock`, `weather`, `kuma`, `homeassistant`, `energy`, `printer`, `ai`, `pet` oder ein eigener. Die fertigen Seiten stehen im [Vorlagen-Katalog](templates/README.md). |
 | `duration` | `interval` | Wie viele Sekunden die Seite auf dem Display bleibt. |
 | `refresh` | `duration` | Eine Seite wird höchstens alle `refresh` Sekunden neu gerendert. Nimm einen größeren Wert für Daten, die sich langsam ändern, oder für Dienste, die Anfragen begrenzen. Ein Seitentyp kann einen eigenen Standard und ein eigenes Minimum haben, zum Beispiel `energy`: Standard 5, mindestens 2; `printer`: Standard 10, mindestens 5. |
 | `time_format` | oberstes `time_format` | `24h` oder `12h` nur für diese Seite; überschreibt den Wert auf oberster Ebene. Ein leerer Wert ist hier ein Fehler. |
@@ -197,6 +198,15 @@ Wie viel von einem KI-Abo oder Budget verbraucht ist, ein Anbieter pro Seite: `c
 - type: ai
   provider: claude
   refresh: 30
+```
+
+## Seitentyp: pet
+
+Eine Pixel-Eule, die auf einem Laptop tippt, solange Claude Code arbeitet, und sonst schläft. `state: auto` entscheidet nach den Meldungen des Claude-Nutzungs-Hooks oder des Statuszeilen-Skripts der Seite `ai` (braucht `push_key`); `working` oder `sleeping` legen das Bild fest. Ohne `refresh` schaut die Seite alle 30 Sekunden nach. Ausführlich: [pet](templates/pet.md).
+
+```yaml
+- type: pet
+  state: auto
 ```
 
 ## So verhält sich die Playlist
