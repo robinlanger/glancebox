@@ -312,10 +312,11 @@ def test_tool_right_after_waiting_is_ignored():
     assert b.next_change("claude", T + 2.9) == T + WAITING_S
 
 
-def test_tool_3_s_after_waiting_ends_it():
-    b = board(("claude", "s", "waiting", T), ("claude", "s", "tool", T + TOOL_AFTER_WAITING_S))
-    assert b.state("claude", T + 3) == ("working", "claude")
-    assert b.since("claude", T + 3) == T + 3
+def test_tool_at_the_limit_after_waiting_ends_it():
+    at = T + TOOL_AFTER_WAITING_S
+    b = board(("claude", "s", "waiting", T), ("claude", "s", "tool", at))
+    assert b.state("claude", at) == ("working", "claude")
+    assert b.since("claude", at) == at
 
 
 def test_tool_counts_from_the_start_of_waiting_not_its_repeats():
