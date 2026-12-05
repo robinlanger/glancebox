@@ -19,7 +19,7 @@ WAITING_S = 1800
 DONE_S = 60
 KNOWN_S = 12 * 3600  # an agent that reported within this time counts as set up
 DONE_REPEAT_S = 300  # a done within this time after the session's done is the same done
-TOOL_AFTER_WAITING_S = 3  # a tool report this soon after waiting began does not end it
+TOOL_AFTER_WAITING_S = 1  # a tool report this soon after waiting began does not end it
 _LASTS = {"working": WORKING_S, "waiting": WAITING_S, "done": DONE_S}
 _RANK = {"waiting": 3, "working": 2, "done": 1}  # higher wins
 

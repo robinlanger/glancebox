@@ -65,7 +65,7 @@ fällt raus). Regeln beim Auswerten zur Zeit `now`:
 | Zustand | gilt | danach |
 | --- | --- | --- |
 | `working` | 10 min seit der letzten Meldung der Sitzung | Sitzung zählt nicht mehr |
-| `tool` | wie `working`; ohne Wirkung, wenn die Sitzung seit weniger als 3 s `waiting` ist | wie `working` |
+| `tool` | wie `working`; ohne Wirkung, wenn die Sitzung seit weniger als 1 s `waiting` ist | wie `working` |
 | `waiting` | 30 min | Sitzung zählt nicht mehr |
 | `done` | 60 s als „fertig“; ein weiteres `done` binnen 5 min ändert nichts | Sitzung zählt nicht mehr |
 | `end` | sofort | Sitzung gelöscht |

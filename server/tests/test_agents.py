@@ -304,7 +304,7 @@ def test_tool_and_working_are_the_same_state():
 
 def test_tool_right_after_waiting_is_ignored():
     # Parallel tools: one finishes (PostToolUse) while another one's dialog is open.
-    assert TOOL_AFTER_WAITING_S == 3
+    assert TOOL_AFTER_WAITING_S == 1
     b = board(("claude", "s", "waiting", T))
     assert b.update("claude", "s", "tool", T + TOOL_AFTER_WAITING_S - 0.1) is False
     assert b.state("claude", T + 2.9) == ("waiting", "claude")
