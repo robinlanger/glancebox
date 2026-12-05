@@ -21,6 +21,14 @@ def _constant(name: str) -> int:
 def test_firmware_loop_limits_match_server():
     assert _constant("kLoopMaxRegions") == loops.MAX_REGIONS
     assert _constant("kLoopMaxBytes") == loops.MAX_BLOB
+    assert _constant("kLoopMaxFrames") == loops.MAX_FRAMES
+    assert _constant("kLoopMinMs") == loops.MIN_MS
+    assert _constant("kLoopMaxMs") == loops.MAX_MS
+    assert _constant("kLoopMaxScale") == loops.MAX_SCALE
+    assert _constant("kLoopMinSide") == loops.MIN_SIDE
+    assert _constant("kLoopScreen") == loops.SCREEN
+    # loops.py has no name for the minimum frame count; its check reads "2 <= frames"
+    assert _constant("kLoopMinFrames") == 2
 
 
 def test_blob_size_follows_the_documented_formula():
