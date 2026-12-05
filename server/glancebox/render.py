@@ -34,7 +34,7 @@ log = logging.getLogger(__name__)
 # A pause or seek is shown once the animation is ready (a pause can be pending). Waiting is
 # capped and a cancelled animation's rejection ignored, so a page's own script cannot stall it.
 # After the pause two animation frames pass before the still is taken: without them the still
-# sometimes shows a frame painted just before the pause, a few pixels off.
+# sometimes shows a frame painted just before the pause, a few pixels off. Capped like above.
 # An animation that refuses the pause is skipped; it must not cost the page its still.
 _SETTLED = """Promise.race([Promise.all(all.map(a => a.ready.catch(() => {}))),
                       new Promise(done => setTimeout(done, 500))])"""
@@ -42,7 +42,8 @@ _PAUSE_ANIMATIONS = f"""async () => {{
   const all = document.getAnimations();
   for (const a of all) {{ try {{ a.pause(); a.currentTime = 0; }} catch (e) {{}} }}
   await {_SETTLED};
-  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+  await Promise.race([new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))),
+                      new Promise(done => setTimeout(done, 500))]);
 }}"""
 _FIND_REGIONS = """() => {
   const found = [...document.querySelectorAll('[data-loop]')];
