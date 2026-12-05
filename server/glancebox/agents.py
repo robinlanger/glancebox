@@ -40,7 +40,16 @@ class AgentBoard:
         key = (agent, session)
         with self._lock:
             self._seen[agent] = now
-            old = self._sessions.pop(key, None)
+            # Run-out entries stay (up to MAX_SESSIONS) so a repeated done is recognised,
+            # but not beyond KNOWN_S.
+            for k in [k for k, v in self._sessions.items() if now - v[1] >= KNOWN_S]:
+                del self._sessions[k]
+            old = self._sessions.get(key)
+            if state == "done" and old is not None and old[0] == "done":
+                # Claude Code sends done at Stop and again about a minute later (idle_prompt):
+                # the second one must neither extend nor restart the first.
+                return True
+            self._sessions.pop(key, None)
             if state != "end":
                 # A repeated message of a state that has not run out keeps its start.
                 same = old is not None and old[0] == state and now - old[1] < _LASTS[state]

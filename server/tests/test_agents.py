@@ -200,10 +200,60 @@ def test_since_keeps_the_start_over_repeated_messages_of_the_same_state():
 
 
 def test_since_starts_anew_after_the_state_ran_out():
-    b = board(("claude", "s", "done", T), ("claude", "s", "done", T + DONE_S))
-    assert b.since("claude", T + DONE_S + 1) == T + DONE_S
-    b = board(("claude", "s", "done", T), ("claude", "s", "done", T + DONE_S - 1))
-    assert b.since("claude", T + DONE_S) == T
+    b = board(("claude", "s", "working", T), ("claude", "s", "working", T + WORKING_S))
+    assert b.since("claude", T + WORKING_S + 1) == T + WORKING_S
+    b = board(("claude", "s", "working", T), ("claude", "s", "working", T + WORKING_S - 1))
+    assert b.since("claude", T + WORKING_S) == T
+
+
+def test_done_after_done_that_ran_out_changes_nothing():
+    # Claude Code sends done at Stop and again about 60 s later (idle_prompt).
+    b = board(("claude", "s", "done", T), ("claude", "s", "done", T + DONE_S + 2))
+    assert b.state("claude", T + DONE_S + 2) == ("sleeping", None)
+    assert b.since("claude", T + DONE_S + 2) is None
+    assert b.next_change("claude", T + DONE_S + 2) is None
+    assert b.known("claude", T + DONE_S + 2 + KNOWN_S - 1)  # still counts as a message
+
+
+def test_done_after_done_still_running_neither_extends_nor_restarts():
+    b = board(("claude", "s", "done", T), ("claude", "s", "done", T + 30))
+    assert b.state("claude", T + 30) == ("done", "claude")
+    assert b.since("claude", T + 30) == T
+    assert b.next_change("claude", T + 30) == T + DONE_S
+    assert b.state("claude", T + DONE_S) == ("sleeping", None)
+
+
+def test_done_after_done_ran_out_long_ago_is_still_ignored():
+    b = board(("claude", "s", "done", T), ("claude", "s", "done", T + 3600))
+    assert b.state("claude", T + 3600) == ("sleeping", None)
+
+
+@pytest.mark.parametrize("before", ["working", "waiting"])
+def test_done_after_another_state_starts_a_fresh_done(before):
+    b = board(("claude", "s", before, T), ("claude", "s", "done", T + 5))
+    assert b.state("claude", T + 5) == ("done", "claude")
+    assert b.since("claude", T + 5) == T + 5
+    assert b.next_change("claude", T + 5) == T + 5 + DONE_S
+
+
+def test_done_after_done_then_working_then_done_starts_anew():
+    b = board(("claude", "s", "done", T), ("claude", "s", "working", T + 100),
+              ("claude", "s", "done", T + 200))
+    assert b.state("claude", T + 200) == ("done", "claude")
+    assert b.since("claude", T + 200) == T + 200
+
+
+def test_done_of_an_unknown_session_starts_a_done():
+    b = board(("claude", "a", "done", T), ("claude", "b", "done", T + DONE_S + 5))
+    assert b.state("claude", T + DONE_S + 5) == ("done", "claude")
+    assert b.since("claude", T + DONE_S + 5) == T + DONE_S + 5
+
+
+def test_sessions_are_forgotten_after_known_s():
+    # Run-out entries are kept to recognise a repeated done, but not forever.
+    b = board(("claude", "s", "done", T), ("codex", "x", "working", T + KNOWN_S))
+    b.update("claude", "s", "done", T + KNOWN_S)
+    assert b.state("claude", T + KNOWN_S) == ("done", "claude")
 
 
 def test_since_follows_the_deciding_session():
