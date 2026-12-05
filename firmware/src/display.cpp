@@ -1,5 +1,6 @@
 #include "display.h"
 
+#include "loop_player.h"
 #include "night.h"
 #include "poll_timing.h"
 #include "settings.h"
@@ -88,7 +89,7 @@ size_t jpegInput(JDEC* jd, uint8_t* buf, size_t n) {
 }
 
 // Output callback: push one decoded RGB565 block, leaving out the rectangles of running
-// tracks; stop below the visible area.
+// tracks and playing loop regions; stop below the visible area.
 int jpegOutput(JDEC*, void* bitmap, JRECT* rect) {
   displayAnimTick();
   if (rect->top >= kHeight) return 0;
@@ -96,10 +97,17 @@ int jpegOutput(JDEC*, void* bitmap, JRECT* rect) {
                            static_cast<int16_t>(rect->right - rect->left + 1),
                            static_cast<int16_t>(rect->bottom - rect->top + 1)};
   auto* px = static_cast<uint16_t*>(bitmap);
-  gb::AnimRect holes[gb::kAnimMaxTracks];
+  // Room for every track and every loop region, so none is ever drawn over.
+  gb::AnimRect holes[gb::kAnimMaxTracks + gb::kLoopMaxRegions];
   size_t nHoles = 0;
   for (uint8_t i = 0; i < anim.count() && nHoles < gb::kAnimMaxTracks; ++i) {
     const gb::AnimRect& r = anim.track(i).rect;
+    if (overlaps(block, r)) holes[nHoles++] = r;
+  }
+  const uint8_t nLoops = loopsHoles(holes + nHoles, gb::kLoopMaxRegions);
+  const size_t firstLoop = nHoles;
+  for (uint8_t i = 0; i < nLoops; ++i) {  // keep only the ones this block touches
+    const gb::AnimRect r = holes[firstLoop + i];
     if (overlaps(block, r)) holes[nHoles++] = r;
   }
   if (nHoles == 0) {
@@ -143,6 +151,7 @@ void displayBegin(uint8_t brightnessPct) {
 }
 
 void displayAnimTick() {
+  loopsTick(tft, millis(), backlightOn);
   if (!anim.tick(millis(), backlightOn)) return;
   for (uint8_t i = 0; i < anim.count(); ++i) drawTrack(i);
 }
@@ -168,6 +177,7 @@ JpegStreamResult displayJpegStream(Stream& stream, size_t len, uint32_t deadline
 
 void displayStatus(const char* title, const char* const* lines, size_t n) {
   anim.stopAll();
+  loopsStop();
   tft.fillScreen(TFT_BLACK);
   tft.setTextColor(TFT_WHITE, TFT_BLACK);
   tft.setTextDatum(TL_DATUM);

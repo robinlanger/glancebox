@@ -8,6 +8,7 @@
 #include "auth_throttle.h"
 #include "display.h"
 #include "i18n.h"
+#include "loop_player.h"
 #include "ota_check.h"
 #include "arduino_str.h"
 #include "night.h"
@@ -173,6 +174,7 @@ void handleUpload() {
       const auto step = flow.onChunk(gb::looksLikeEsp8266Image(up.buf, up.currentSize));
       if (step == gb::OtaFlow::Chunk::Skip) break;
       if (step == gb::OtaFlow::Chunk::BeginAndWrite) {
+        loopsStop();  // no blob reads from flash while the image is written
         WiFiUDP::stopAll();
         eboot_command_clear();  // no stale copy command may survive into this update
         flow.onBegin(Update.begin(gb::otaBeginSize(ESP.getFreeSketchSpace())) &&
@@ -245,7 +247,7 @@ String statusJson() {
                   "\"boot_failed\":%u,\"safe_mode\":%s,\"frames_ok\":%lu,"
                   "\"last_frame_age_s\":%s,\"flash_size\":%u,\"reset_reason\":\"%s\","
                   "\"local_time\":%s,\"night\":%s,\"frame_errors\":%lu,\"anim_tracks\":%u,"
-                  "\"anim_gaps_100\":%lu,\"anim_gaps_250\":%lu,\"anim_run_s\":%lu}"),
+                  "\"anim_gaps_100\":%lu,\"anim_gaps_250\":%lu,\"anim_run_s\":%lu"),
              gbVersion(), static_cast<unsigned long>(uptimeS()),
              static_cast<unsigned>(ESP.getFreeHeap()), rssi,
              static_cast<unsigned>(status.bootFailed ? status.bootFailed() : 0),
@@ -256,7 +258,10 @@ String statusJson() {
              static_cast<unsigned long>(status.frameErrors ? status.frameErrors() : 0),
              static_cast<unsigned>(anim.tracks), static_cast<unsigned long>(anim.gapsOver100),
              static_cast<unsigned long>(anim.gapsOver250), static_cast<unsigned long>(anim.runS));
-  return String(buf);
+  String out(buf);
+  out += loopsStatusJson();
+  out += '}';
+  return out;
 }
 
 void handleStatus() {

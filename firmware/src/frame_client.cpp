@@ -7,6 +7,7 @@
 
 #include "display.h"
 #include "http_head.h"
+#include "loop_player.h"
 #include "poll_timing.h"
 #include "version.h"
 
@@ -18,8 +19,11 @@ constexpr int kErrConnect = -1;  // "connection failed"
 constexpr int kErrSend = -2;     // request not sent completely
 constexpr int kErrLost = -5;     // "connection lost"
 
-// Holds the request until it is sent, then the response head. Static: off the 4 kB stack.
+// Holds the request until it is sent, then the response head. Static: off the 4 kB stack,
+// like the parsed target and head (fetchFrame and openLoopBlob never run at the same time).
 char gBuf[gb::kMaxHeadBytes];
+gb::ServerTarget gTarget;  // ~322 bytes
+gb::HttpHead gHead;
 
 // Appends formatted text to gBuf at *pos; false if it does not fit.
 bool append(size_t* pos, const char* fmt, ...) {
@@ -49,11 +53,14 @@ bool appendBasicAuth(size_t* pos, const char* userinfo) {
   return append(pos, "\r\n");
 }
 
-// Builds the GET request in gBuf; returns its length, 0 if it does not fit.
-size_t buildRequest(const gb::ServerTarget& t, const char* etag) {
+// Builds the GET request in gBuf: the frame, or the loop blob when loopHash is set.
+// Returns its length, 0 if it does not fit.
+size_t buildRequest(const gb::ServerTarget& t, const char* etag, const char* loopHash) {
   size_t pos = 0;
-  bool ok = append(&pos, "GET %s/api/v1/frame?id=%06x&fw=%s HTTP/1.1\r\n", t.path,
-                   static_cast<unsigned>(ESP.getChipId()), gbVersion());
+  bool ok = loopHash != nullptr
+                ? append(&pos, "GET %s/api/v1/loop/%s HTTP/1.1\r\n", t.path, loopHash)
+                : append(&pos, "GET %s/api/v1/frame?id=%06x&fw=%s HTTP/1.1\r\n", t.path,
+                         static_cast<unsigned>(ESP.getChipId()), gbVersion());
   const unsigned port = t.port;
   ok = ok && (port == 80 ? append(&pos, "Host: %s\r\n", t.host)
                          : append(&pos, "Host: %s:%u\r\n", t.host, port));
@@ -85,25 +92,31 @@ int readHead(WiFiClient& client, uint32_t startMs, size_t* len) {
   return 0;
 }
 
-// The whole exchange on an unconnected client. Returns the FrameResult status and fills
-// r's other fields; never stops the client (fetchFrame does that on every path).
-int exchange(WiFiClient& client, const gb::ServerTarget& t, const char* etag, FrameResult* r) {
-  const size_t requestLen = buildRequest(t, etag);
+// Sends the request built in gBuf (requestLen bytes) on an unconnected client and parses the
+// response head into gHead. Connect, send and the head share one deadline. Returns 0 or an
+// error; never stops the client.
+int sendAndReadHead(WiFiClient& client, const gb::ServerTarget& t, size_t requestLen) {
   if (requestLen == 0) return gb::kErrBadUrl;
-
-  // Connect, send and the response head share one deadline; the body has its own.
   const uint32_t startMs = millis();
   client.setTimeout(kTimeoutMs);
   if (!client.connect(t.host, t.port)) return kErrConnect;
   if (client.write(reinterpret_cast<const uint8_t*>(gBuf), requestLen) != requestLen) {
     return kErrSend;
   }
-
   size_t headLen = 0;
   const int headError = readHead(client, startMs, &headLen);
   if (headError != 0) return headError;
-  gb::HttpHead head;
-  if (!gb::parseHttpHead(gBuf, headLen, &head)) return gb::kErrHeadMalformed;
+  if (!gb::parseHttpHead(gBuf, headLen, &gHead)) return gb::kErrHeadMalformed;
+  return 0;
+}
+
+// The whole exchange on an unconnected client. Returns the FrameResult status and fills
+// r's other fields; never stops the client (fetchFrame does that on every path).
+int exchange(WiFiClient& client, const gb::ServerTarget& t, const char* etag, FrameResult* r) {
+  // The body has its own deadline (displayJpegStream).
+  const int headError = sendAndReadHead(client, t, buildRequest(t, etag, nullptr));
+  if (headError != 0) return headError;
+  const gb::HttpHead& head = gHead;
   r->nextIn = head.nextIn;
   r->localSec = head.localSec;
   if (head.status == 304) r->refetch = !displayAnimNotModified(head.anim);
@@ -114,13 +127,16 @@ int exchange(WiFiClient& client, const gb::ServerTarget& t, const char* etag, Fr
     return gb::kErrFrameLength;
   }
   r->len = static_cast<size_t>(head.contentLength);
+  loopsOnHead200(head.loop);  // before the decode: a playing loop's regions become holes
   switch (displayJpegStream(client, r->len, kTimeoutMs, head.anim)) {
     case JpegStreamResult::Ok:
       gb::storeEtag(r->etag, head.etag);  // only after a full decode
       return 200;
     case JpegStreamResult::InputError:
+      loopsStop();
       return gb::kErrBodyRead;
     case JpegStreamResult::DecodeError:
+      loopsStop();
       return gb::kErrDecode;
   }
   return gb::kErrDecode;  // not reached: all results handled above
@@ -130,11 +146,20 @@ int exchange(WiFiClient& client, const gb::ServerTarget& t, const char* etag, Fr
 
 FrameResult fetchFrame(const char* serverUrl, const char* etag) {
   FrameResult r{gb::kErrBadUrl, 0, "", -1, -1, false};
-  static gb::ServerTarget target;  // ~322 bytes: static, off the 4 kB stack
-  if (!gb::parseServerTarget(serverUrl, &target)) return r;  // no connection opened
+  if (!gb::parseServerTarget(serverUrl, &gTarget)) return r;  // no connection opened
 
   WiFiClient client;
-  r.status = exchange(client, target, etag, &r);
+  r.status = exchange(client, gTarget, etag, &r);
   client.stop();  // the one exit after any connection attempt
   return r;
+}
+
+int openLoopBlob(WiFiClient& client, const char* serverUrl, const char* hash,
+                 long* contentLength) {
+  *contentLength = -1;
+  if (!gb::parseServerTarget(serverUrl, &gTarget)) return gb::kErrBadUrl;
+  const int headError = sendAndReadHead(client, gTarget, buildRequest(gTarget, nullptr, hash));
+  if (headError != 0) return headError;
+  *contentLength = gHead.contentLength;
+  return gHead.status;
 }
