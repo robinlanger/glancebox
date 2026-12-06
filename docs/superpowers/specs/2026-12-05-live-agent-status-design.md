@@ -1,6 +1,6 @@
 # Live-Status für KI-Agenten (Eule reagiert in Sekunden)
 
-Stand: 2026-12-05. Zielversion 0.11.0. Firmware bleibt unverändert.
+Stand: 2026-12-05. Zielversion 0.10.1. Firmware bleibt unverändert.
 
 ## Absicht
 

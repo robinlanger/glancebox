@@ -1,4 +1,4 @@
-# Plan: Live-Status für KI-Agenten (0.11.0)
+# Plan: Live-Status für KI-Agenten (0.10.1)
 
 Design: `docs/superpowers/specs/2026-12-05-live-agent-status-design.md` (verbindlich; bei
 Widerspruch gilt das Design). Branch `feat/live-agent-status`. Firmware wird nicht angefasst.
@@ -86,7 +86,7 @@ Dateien: `pages/pet/page.py`, `pages/pet/template.html`, `pages/pet/test_pet.py`
 JSON-Blöcken für Claude Code und Codex, Grenzen), `docs/en|de/templates/ai.md` (Verweis),
 `docs/en|de/configuration.md` (`takeover`), `docs/en|de/writing-pages.md` (`LIVE_POLL`,
 `_next_change`, `_attention`, Wecken durch Push), README EN/DE, `config-example.yaml`,
-`CHANGELOG.md` `## [0.11.0]` (ehrlich, was am Gerät geprüft ist: zu dem Zeitpunkt nichts;
+`CHANGELOG.md` `## [0.10.1]` (ehrlich, was am Gerät geprüft ist: zu dem Zeitpunkt nichts;
 Codex nur mit nachgestellten Daten), `VERSION`, `ha-addon/config.yaml`. GIFs
 `docs/img/loops/pet-waiting.gif`, `pet-done.gif`. `python3 tools/check_docs_parity.py` grün.
 

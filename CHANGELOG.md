@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/). Firmware and server share one version (`VERSION`).
 
-## [0.11.0]
+## [0.10.1]
 
 The `pet` owl now shows within seconds what Claude Code or OpenAI Codex is doing: working, needs
 you, done or asleep. A new small hook script, `glancebox-agent`, reports each change of state
