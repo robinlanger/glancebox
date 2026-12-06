@@ -13,12 +13,15 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlparse
 
+from .agents import AgentBoard
 from .config import AppConfig, ConfigError
 from .http import redact_urls
 from .push import CHANNEL_RE, Pushed
+from .schedule import MAX_NEXT_IN, MIN_NEXT_IN
 from .timefmt import format_time
 
 PACKAGE = "glancebox_pages"
+_UNSET = object()
 
 
 @dataclass
@@ -29,6 +32,8 @@ class PageContext:
     # Latest data pushed to a channel (see push.py), or None when nothing arrived yet.
     pushed: Callable[[str], Pushed | None] = field(default=lambda _c: None)
     time_format: str = "24h"
+    # States of AI agent sessions (see agents.py); empty when the page has no push inbox.
+    agents: AgentBoard = field(default_factory=AgentBoard)
 
     def clock(self, when: datetime | time | None = None) -> str:
         """Time of day in the page's format; ``now`` when ``when`` is omitted."""
@@ -41,12 +46,15 @@ class PageType:
                  fetch: Callable[[dict, PageContext], dict] | None = None,
                  template_path: Path | None = None,
                  push_keys: dict[str, tuple[str, ...]] | None = None,
-                 default_refresh: int | None = None, skip_unchanged: bool = False) -> None:
+                 default_refresh: int | None = None, skip_unchanged: bool = False,
+                 live_poll: int | None = None) -> None:
         self.name = name
         self.kind = kind
         self.min_refresh = min_refresh
         self.default_refresh = default_refresh
         self.skip_unchanged = skip_unchanged
+        # While shown, the device asks again after at most this many seconds (None: no cap).
+        self.live_poll = live_poll
         self._validate = validate
         self._fetch = fetch
         self.template_path = template_path
@@ -148,9 +156,17 @@ def _load_script_page(page_dir: Path) -> PageType:
         raise ConfigError(f"page {name!r} ({page_dir}): SKIP_UNCHANGED must be True or False")
     push_keys = _check_push_keys(getattr(module, "PUSH_KEYS", {}),
                                  f"page {name!r} ({page_dir})")
+    live_poll = getattr(module, "LIVE_POLL", _UNSET)
+    if live_poll is _UNSET:
+        live_poll = None
+    elif (isinstance(live_poll, bool) or not isinstance(live_poll, int)
+            or not MIN_NEXT_IN <= live_poll <= MAX_NEXT_IN):
+        raise ConfigError(f"page {name!r} ({page_dir}): LIVE_POLL must be an integer from "
+                          f"{MIN_NEXT_IN} to {MAX_NEXT_IN}")
     return PageType(name, "script", min_refresh=min_refresh, validate=validate, fetch=fetch,
                     template_path=page_dir / "template.html", push_keys=push_keys,
-                    default_refresh=default_refresh, skip_unchanged=skip_unchanged)
+                    default_refresh=default_refresh, skip_unchanged=skip_unchanged,
+                    live_poll=live_poll)
 
 
 def load_page_types(dirs: Sequence[Path]) -> dict[str, PageType]:

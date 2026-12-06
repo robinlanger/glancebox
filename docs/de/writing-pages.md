@@ -33,9 +33,19 @@ def fetch(options: dict, ctx) -> dict:
 - `validate(options)` ist optional. Wirf `ValueError("...")`, um eine fehlerhafte Konfiguration abzulehnen. Der Server startet dann nicht und zeigt deine Meldung mit der Seitennummer.
 - `MIN_REFRESH = 60` ist optional (eine ganze Zahl). Es legt das kleinste erlaubte `refresh` für deine Seite fest, zum Beispiel um ein Anfragelimit einzuhalten.
 - `DEFAULT_REFRESH = 5` ist optional (eine ganze Zahl). Es ist das `refresh` deiner Seite, wenn der Seiteneintrag in der `config.yaml` keins setzt; ohne den Wert gilt `duration`. Liegt es unter `MIN_REFRESH`, gilt `MIN_REFRESH`.
+- `LIVE_POLL = 3` ist optional (eine ganze Zahl von 2 bis 30). Solange deine Seite auf dem Display steht, fragt das Display spätestens nach so vielen Sekunden nach einem neuen Bild, damit eine Änderung schnell ankommt. Solange das Bild gleich bleibt, ist die Antwort ein kurzes „nicht geändert“. Nimm es nur für Seiten, die sich wirklich innerhalb von Sekunden ändern, wie `pet`.
 - Andere `.py`-Dateien im selben Ordner kannst du mit `from .helper import etwas` importieren.
 
-`options` enthält alle Schlüssel des Seiteneintrags in der `config.yaml` außer `type`, `duration`, `refresh` und `time_format`. `ctx` hat diese Felder:
+Zwei Schlüssel im Ergebnis von `fetch` sind für den Server, nicht für das Template. Beide sind optional:
+
+- `"_next_change": <Unix-Zeit>`: Deine Daten ändern sich zu diesem Zeitpunkt auch ohne neue Eingabe, zum Beispiel wenn ein Zustand abläuft. Der Server rendert die Seite dann spätestens neu, auch wenn `refresh` noch nicht um ist. Der Zeitpunkt muss mindestens eine Sekunde in der Zukunft liegen; ein früherer wird mit einer Warnung im Log übergangen, und die Seite rendert nach ihrem normalen `refresh`. Lass den Schlüssel weg, wenn es keinen solchen Zeitpunkt gibt.
+- `"_attention": True`: Deine Seite bittet darum, jetzt gezeigt zu werden. Ein Seiteneintrag mit [`takeover: true`](configuration.md#optionen-die-jede-seite-hat) wird dann anstelle der Seite gezeigt, die dran wäre, bis ein späteres Ergebnis `False` sagt oder den Schlüssel weglässt. Ohne `takeover` ändert es nichts.
+
+Beide Schlüssel wirken erst, wenn das Bild zum selben Ergebnis fertig ist. Schlägt `fetch` oder das Rendern fehl, bittet die Seite nicht mehr darum, gezeigt zu werden, und der Server versucht es beim normalen `refresh` erneut.
+
+Ein Wert vom falschen Typ (ein Text statt einer Zahl, eine Zahl statt `True`/`False`) wird mit einer Warnung im Log übergangen.
+
+`options` enthält alle Schlüssel des Seiteneintrags in der `config.yaml` außer `type`, `duration`, `refresh`, `time_format` und `takeover`. `ctx` hat diese Felder:
 
 | Feld | Bedeutung |
 | --- | --- |
@@ -45,6 +55,7 @@ def fetch(options: dict, ctx) -> dict:
 | `ctx.time_format` | `24h` oder `12h`: das eigene `time_format` der Seite, sonst das von oberster Ebene |
 | `ctx.clock(when=None)` | eine Uhrzeit als Text in diesem Format, `14:05` oder `2:05 PM`; ohne `when` die aktuelle Zeit (`ctx.now`) |
 | `ctx.pushed(kanal)` | die letzten Daten, die an den Server geschickt wurden, siehe [Daten, die an den Server geschickt werden](#daten-die-an-den-server-geschickt-werden) |
+| `ctx.agents` | die Zustände der Sitzungen von Claude Code und Codex, die der Hook `glancebox-agent` auf dem Push-Kanal `agent` gemeldet hat, zum Beispiel `ctx.agents.state("any", ctx.now.timestamp())` → `("working", "claude")`. Nutzt `pet`; siehe `server/glancebox/agents.py`. Leer ohne Push-Eingang |
 
 Nimm `ctx.clock()` für jede Uhrzeit, die du zeigst, dann folgt die Seite `time_format`. Bestehende Seiten, die die Zeit selbst formatieren, etwa mit `strftime("%H:%M")`, funktionieren weiter und bleiben einfach bei 24 Stunden. Dauern wie „in 2:13“ sind keine Uhrzeiten; formatiere sie selbst.
 
@@ -184,7 +195,7 @@ def fetch(options, ctx):
 - `PUSH_KEYS` ordnet jedem Kanalnamen ein Tupel von Schlüsselnamen zu. Kanalnamen passen auf `^[a-z0-9_-]{1,32}$`. Ein fehlerhaftes `PUSH_KEYS` stoppt den Server beim Start mit einer klaren Meldung.
 - `ctx.pushed(kanal)` gibt die letzte Sendung zurück, oder `None`, wenn seit dem Start des Servers nichts angekommen ist. `.data` ist ein Dict mit nur den angegebenen Schlüsseln. `.received_at` ist der Zeitpunkt des Eingangs in Sekunden seit der Epoche (Unix-Zeit).
 - Alle anderen Schlüssel einer Sendung werden verworfen. Nichts wird auf die Festplatte geschrieben: Die Daten liegen nur im Arbeitsspeicher und sind nach einem Neustart weg.
-- Eine Sendung zeichnet die Seite nicht sofort neu. Die Seite übernimmt neue Daten bei ihrem nächsten `refresh`. Seiten, die nur Sendungen lesen, brauchen kein Netz, daher ist `refresh: 30` günstig und empfohlen.
+- Eine Sendung, die einen der Schlüssel ändert, die dein Seitentyp für diesen Kanal angibt, rendert die Seite innerhalb von etwa einer Sekunde neu, höchstens einmal alle 2 Sekunden je Seite und nie früher als `MIN_REFRESH` nach ihrem letzten Rendern. Eine Sendung mit denselben Werten wie zuvor rendert nichts. Gibt dein Typ für den Kanal keine Schlüssel an (`()`), zählt jede Sendung, denn ihre Ankunft ist schon die Nachricht. Das Display bekommt das neue Bild trotzdem erst, wenn es das nächste Mal fragt; nimm `LIVE_POLL`, wenn das innerhalb von Sekunden passieren soll. Ohne Sendung übernimmt die Seite neue Daten bei ihrem nächsten `refresh`. Seiten, die nur Sendungen lesen, brauchen kein Netz, daher ist `refresh: 30` günstig und empfohlen.
 
 Der Endpunkt ist aus, bis du `push_key` setzt (siehe [Konfiguration](configuration.md)). Leg den Schlüssel in `.env` neben `docker-compose.yml` ab und verweise in der `config.yaml` darauf:
 

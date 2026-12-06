@@ -14,6 +14,7 @@ from glancebox.__main__ import uvicorn_config
 from glancebox.app import create_app, on_worker_done
 from glancebox.config import AppConfig, PageConfig
 from glancebox.frames import FrameStore
+from glancebox.pages import PageType
 
 NOW = 1_000_000.0
 
@@ -498,3 +499,87 @@ def test_loop_endpoint_returns_blob_with_length(client):
 def test_loop_endpoint_404_for_unknown_and_malformed_digest(client):
     for digest in ("0123456789abcdef", "zz", client.loops.hash + "0", "../x"):
         assert client.get(f"/api/v1/loop/{digest}").status_code == 404, digest
+
+
+T0 = 1_000_080.0  # start of a cycle of two or three 30 s pages
+LIVE_TYPES = {"pet": PageType("pet", "script", live_poll=3),
+              "clock": PageType("clock", "script")}
+
+
+def live_client(page_types, now, takeover=(), attention=(), rendered=None):
+    pages = tuple(PageConfig(i, t, {}, 30, 30, takeover=i in takeover)
+                  for i, t in enumerate(page_types))
+    cfg = AppConfig(30, "Europe/Berlin", "de", pages, ())
+    store = FrameStore(len(pages))
+    for i in range(len(pages)) if rendered is None else rendered:
+        store.put(i, f"jpeg{i}".encode(), now)
+        store.mark_attempt(i, now, None)
+    for i in attention:
+        store.set_attention(i, True)
+    app = create_app(cfg, store, lambda: now, types=LIVE_TYPES, start_worker=False)
+    return TestClient(app), store
+
+
+def shown(client) -> tuple[bytes, int]:
+    r = client.get("/api/v1/frame")
+    return r.content, int(r.headers["x-next-in"])
+
+
+def test_next_in_without_live_pages_is_unchanged():
+    client, _ = live_client(["clock", "clock"], T0)
+    assert shown(client) == (b"jpeg0", 30)
+
+
+def test_live_poll_caps_next_in_of_its_page_only():
+    client, _ = live_client(["pet", "clock"], T0)
+    assert shown(client) == (b"jpeg0", 3)
+    client, _ = live_client(["pet", "clock"], T0 + 30)
+    assert shown(client) == (b"jpeg1", 30)
+
+
+def test_live_poll_keeps_the_floor_of_2():
+    client, _ = live_client(["pet", "clock"], T0 + 29.5)
+    assert shown(client) == (b"jpeg0", 2)
+
+
+def test_takeover_page_with_attention_wins_over_the_slot():
+    client, _ = live_client(["clock", "clock"], T0, takeover={1}, attention={1})
+    assert shown(client) == (b"jpeg1", 3)
+
+
+def test_takeover_without_attention_caps_every_page_at_5():
+    client, _ = live_client(["clock", "clock"], T0, takeover={1})
+    assert shown(client) == (b"jpeg0", 5)
+    client, _ = live_client(["clock", "pet"], T0 + 30, takeover={0})
+    assert shown(client) == (b"jpeg1", 3)  # live_poll is lower still
+
+
+def test_attention_without_takeover_is_ignored():
+    client, _ = live_client(["clock", "clock"], T0, attention={1})
+    assert shown(client) == (b"jpeg0", 30)
+
+
+def test_takeover_page_without_a_frame_is_skipped():
+    client, _ = live_client(["clock", "clock", "clock"], T0, takeover={1}, attention={1},
+                            rendered={0, 2})
+    assert shown(client) == (b"jpeg0", 5)
+
+
+def test_first_takeover_page_in_the_playlist_wins():
+    client, _ = live_client(["clock", "clock", "clock"], T0, takeover={1, 2},
+                            attention={1, 2})
+    assert shown(client) == (b"jpeg1", 3)
+    client, _ = live_client(["clock", "clock", "clock"], T0, takeover={1, 2}, attention={2})
+    assert shown(client) == (b"jpeg2", 3)
+
+
+def test_overview_works_with_takeover_and_live_pages():
+    # Slot of page 1, but page 0 asks for attention: the display gets page 0, and the
+    # overview still lists both pages with their own previews.
+    client, _ = live_client(["pet", "clock"], T0 + 30, takeover={0}, attention={0})
+    assert shown(client) == (b"jpeg0", 3)
+    r = client.get("/")
+    assert r.status_code == 200
+    assert 'src="preview/0.jpg"' in r.text and 'src="preview/1.jpg"' in r.text
+    assert client.get("/preview/0.jpg").content == b"jpeg0"
+    assert client.get("/preview/1.jpg").content == b"jpeg1"

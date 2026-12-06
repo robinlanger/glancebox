@@ -59,8 +59,9 @@ pages:
 | `duration` | `interval` | How many seconds the page stays on the display. |
 | `refresh` | `duration` | A page is rendered again at most every `refresh` seconds. Use a larger value for data that changes slowly or for services that limit requests. A page type can have its own default and minimum, for example `energy`: default 5, at least 2; `printer`: default 10, at least 5. |
 | `time_format` | top-level `time_format` | `24h` or `12h` for this page only; overrides the top-level value. An empty value here is an error. |
+| `takeover` | `false` | `true` or `false`. With `true` the page comes to the front, in place of the page whose turn it is, while it asks for attention. Only page types that ask for attention use it; today that is [`pet`](templates/pet.md) with `state: auto` (while the agent needs you, and right after it is done). On other pages it does nothing. See [How the playlist behaves](#how-the-playlist-behaves). |
 
-Like `type`, `duration` and `refresh`, `time_format` never reaches the page's own options. All other keys belong to the page type and are described below. Ready-made pages with preview pictures are in the [template catalog](templates/README.md).
+Like `type`, `duration` and `refresh`, `time_format` and `takeover` never reach the page's own options. All other keys belong to the page type and are described below. Ready-made pages with preview pictures are in the [template catalog](templates/README.md).
 
 ## Page type: url
 
@@ -202,17 +203,20 @@ How much of an AI plan or budget you have used, one provider per page: `claude` 
 
 ## Page type: pet
 
-A pixel owl that types on a laptop while Claude Code is working and sleeps otherwise. `state: auto` decides from the reports of the Claude usage hook or status-line script of the `ai` page (needs `push_key`); `working` or `sleeping` fix the picture. Without `refresh` the page looks every 30 seconds. Full description: [pet](templates/pet.md).
+A pixel owl that shows whether Claude Code or OpenAI Codex is working, needs you, is done or is asleep. `state: auto` decides from the reports of the `glancebox-agent` hook, or without it from the Claude usage hook or status-line script of the `ai` page (needs `push_key`); `working`, `waiting`, `done` or `sleeping` fix the picture. `agent` picks whose reports count (`any`, `claude`, `codex`). A report draws the page again within seconds; without one the page looks every 30 seconds. With `takeover: true` the owl comes to the front while the agent needs you. Full description and hook setup: [pet](templates/pet.md).
 
 ```yaml
 - type: pet
   state: auto
+  agent: any
+  takeover: true
 ```
 
 ## How the playlist behaves
 
 - The page currently shown follows from the **clock**: the durations of all pages add up to one cycle, and the position in the cycle is the current time modulo that sum. The server keeps no state per device, so several displays show the same page at the same time.
-- The display asks the server for the next picture after the time the server names. That time is always between 2 and 30 seconds. The picture only travels if it changed, otherwise the server answers "not modified".
+- The display asks the server for the next picture after the time the server names. That time is always between 2 and 30 seconds. The picture only travels if it changed, otherwise the server answers "not modified". Some page types ask for a shorter time while they are on the display, for example `pet` every 3 seconds.
+- **Takeover:** a page with `takeover: true` that asks for attention is shown in place of the page whose turn it is, and the display asks again after at most 3 seconds. If several do, the first in the list wins. When it stops asking, the clock decides again. As long as any page has `takeover: true`, the display asks at least every 5 seconds on every page, so the switch arrives quickly.
 - Pictures are baseline JPEGs of 240x240 pixels and at most 24 576 bytes. The server picks the highest quality that fits (at most 95, with full color resolution) and, for very detailed pictures, falls back to half color resolution and lower quality (down to 40). Photos and fine gradients may still fail, flat colors work best.
 - If a page fails (data source down, template error), the server keeps showing its **last good picture for up to 10 minutes**. After that the page is skipped. If no page works at all, the display shows an error page instead of a black screen. Errors are in the log and on the preview page.
 

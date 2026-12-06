@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import io
 import logging
+import math
 import secrets
 import time
 import traceback
@@ -35,6 +36,16 @@ LOOP_RETRY_S = 600
 FETCH_TIMEOUT_S = 20
 TEMPLATES_DIR = Path(__file__).parent / "templates"
 ANIM_KEY = "_anim"  # reserved key in a page's fetch() result: the animation description
+# Reserved keys: Unix time when the page must render again at the latest (its data changes
+# then without a push), and whether the page asks to be shown now (see PageConfig.takeover).
+NEXT_CHANGE_KEY = "_next_change"
+ATTENTION_KEY = "_attention"
+META_KEYS = (ANIM_KEY, NEXT_CHANGE_KEY, ATTENTION_KEY)  # never part of the template data
+WAKE_MIN_S = 2  # a push renders the same page again at most this often
+# A NEXT_CHANGE_KEY must lie at least this far after the fetch, else it is ignored: a time in
+# the past would make the page due on every pass of the worker (every second).
+NEXT_CHANGE_MIN_S = 1
+NEXT_CHANGE_WARN_S = 3600  # at most one warning per page this often about such a time
 
 
 @dataclass(frozen=True)
@@ -67,6 +78,11 @@ class FrameStore:
         self.error_frame: Frame = self._make_frame(_static_error_jpeg(), 0.0)
         self._loop_guard = LoopGuard()
         self._guard_warned: dict[int, float] = {}  # page -> time of the last guard warning
+        self._woken: dict[int, float] = {}  # page -> time of its last wake
+        self._wake_due: dict[int, float] = {}  # page -> pending wake: render from this time
+        self._next_change: dict[int, float] = {}  # page -> its fetch()'s NEXT_CHANGE_KEY
+        self._attention: dict[int, bool] = {}  # page -> its fetch()'s ATTENTION_KEY
+        self._soon_warned: dict[int, float] = {}  # page -> last warning about NEXT_CHANGE_KEY
 
     def _make_frame(self, jpeg: bytes, now: float) -> Frame:
         etag = hashlib.sha1(jpeg).hexdigest()[:16] + self._nonce
@@ -114,6 +130,49 @@ class FrameStore:
     def last_error(self, index: int) -> str | None:
         return self._last_error.get(index)
 
+    def wake(self, index: int, now: float, min_refresh: float = 0) -> None:
+        """New pushed data for the page: render it soon, but at most every WAKE_MIN_S and not
+        sooner than ``min_refresh`` (the page type's MIN_REFRESH) after the last attempt."""
+        if index in self._wake_due:
+            return  # the pending render will read the newest data anyway
+        at = now
+        last = self._woken.get(index)
+        if last is not None:
+            at = max(at, last + WAKE_MIN_S)
+        attempt = self._last_attempt.get(index)
+        if attempt is not None:
+            at = max(at, attempt + min_refresh)
+        self._woken[index] = self._wake_due[index] = at
+
+    def due(self, index: int, now: float) -> bool:
+        """True when a wake or the page's own NEXT_CHANGE_KEY asks for a render by ``now``."""
+        return any(d.get(index, math.inf) <= now for d in (self._wake_due, self._next_change))
+
+    def take_due(self, index: int) -> None:
+        """Called before the page fetches: a wake from now on asks for another render."""
+        self._wake_due.pop(index, None)
+        self._next_change.pop(index, None)
+
+    def set_next_change(self, index: int, at: float | None) -> None:
+        if at is None:
+            self._next_change.pop(index, None)
+        else:
+            self._next_change[index] = at
+
+    def warn_next_change_too_soon(self, index: int, at: float, now: float,
+                                  label: str) -> None:
+        last = self._soon_warned.get(index)
+        if last is None or now - last >= NEXT_CHANGE_WARN_S:
+            self._soon_warned[index] = now
+            log.warning("%s: %s ignored: %.1f s from now, must be at least %s s in the future",
+                        label, NEXT_CHANGE_KEY, at - now, NEXT_CHANGE_MIN_S)
+
+    def set_attention(self, index: int, value: bool) -> None:
+        self._attention[index] = value
+
+    def attention(self, index: int) -> bool:
+        return self._attention.get(index, False)
+
     def mark_full_render(self, index: int, now: float) -> None:
         self._full_render[index] = now
 
@@ -152,13 +211,13 @@ def _jinja_env(extra_dirs: list) -> jinja2.Environment:
 
 async def fetch_page_data(page: PageConfig, ptype: PageType, cfg: AppConfig, now: float,
                           inbox: PushInbox | None = None) -> dict:
-    """Run the page type's fetch(); the result may still carry ANIM_KEY."""
+    """Run the page type's fetch(); the result may still carry META_KEYS."""
     ctx = PageContext(
         now=datetime.fromtimestamp(now, ZoneInfo(cfg.timezone)),
         lang=page.options.get("lang", cfg.lang),
         timezone=cfg.timezone,
         time_format=page.time_format or cfg.time_format,
-        **({} if inbox is None else {"pushed": inbox.get}),
+        **({} if inbox is None else {"pushed": inbox.get, "agents": inbox.agents}),
     )
     return await asyncio.wait_for(
         asyncio.to_thread(ptype.fetch, page.options, ctx), FETCH_TIMEOUT_S)
@@ -170,7 +229,7 @@ async def render_data(ptype: PageType, data: dict, renderer, animate: bool = Fal
     path = ptype.template_path
     if path is None or not path.is_file():
         raise FileNotFoundError(f"template not found: {path}")
-    data = {k: v for k, v in data.items() if k != ANIM_KEY}
+    data = {k: v for k, v in data.items() if k not in META_KEYS}
     html = _jinja_env([path.parent]).get_template(path.name).render(**data)
     if animate and ptype.kind != "url":
         return await renderer.render_html_loops(html, label=label)
@@ -203,13 +262,36 @@ def _encode_anim(value, label: str) -> str | None:
         return None
 
 
+def _next_change(value, label: str) -> float | None:
+    if value is None:
+        return None
+    if (isinstance(value, bool) or not isinstance(value, (int, float))
+            or not math.isfinite(value)):
+        log.warning("%s: %s ignored: not a Unix time: %r", label, NEXT_CHANGE_KEY, value)
+        return None
+    return float(value)
+
+
+def _attention(value, label: str) -> bool:
+    if value is None:
+        return False
+    if not isinstance(value, bool):
+        log.warning("%s: %s ignored: not true or false: %r", label, ATTENTION_KEY, value)
+        return False
+    return value
+
+
 async def refresh_once(cfg: AppConfig, types: dict[str, PageType], renderer,
                        store: FrameStore, now: float, inbox: PushInbox | None = None) -> None:
     for page in cfg.pages:
         last = store.last_attempt(page.index)
-        if last is not None and now - last < page.refresh:
+        if last is not None and now - last < page.refresh and not store.due(page.index, now):
             continue
+        store.take_due(page.index)
         label = f"pages[{page.index}] ({page.type})"
+        # NEXT_CHANGE_KEY and ATTENTION_KEY take effect only together with the new picture.
+        next_change = None
+        attention = False
         try:
             ptype = types.get(page.type)
             if ptype is None:
@@ -221,12 +303,19 @@ async def refresh_once(cfg: AppConfig, types: dict[str, PageType], renderer,
                 jpeg = await render_page(page, ptype, cfg, renderer, now, inbox)
             else:
                 raw = await fetch_page_data(page, ptype, cfg, now, inbox)
-                data = {k: v for k, v in raw.items() if k != ANIM_KEY}
+                data = {k: v for k, v in raw.items() if k not in META_KEYS}
                 anim = _encode_anim(raw.get(ANIM_KEY), label)
+                next_change = _next_change(raw.get(NEXT_CHANGE_KEY), label)
+                if next_change is not None and next_change < now + NEXT_CHANGE_MIN_S:
+                    store.warn_next_change_too_soon(page.index, next_change, now, label)
+                    next_change = None
+                attention = _attention(raw.get(ATTENTION_KEY), label)
                 old = store.get(page.index, now)
                 if (ptype.skip_unchanged and old is not None and old.data == data
                         and store.can_reuse(page.index, old, cfg.animations, now)):
                     store.put(page.index, old.jpeg, now, anim=anim, data=data, loops=old.loops)
+                    store.set_next_change(page.index, next_change)
+                    store.set_attention(page.index, attention)
                     store.mark_attempt(page.index, now, None)
                     continue
                 jpeg, loops = await render_data(ptype, data, renderer, cfg.animations, label)
@@ -236,10 +325,14 @@ async def refresh_once(cfg: AppConfig, types: dict[str, PageType], renderer,
             # One record: the short error, then the traceback, both without URL secrets.
             log.warning("%s: refresh failed: %s\n%s", label, error,
                         redact_urls(traceback.format_exc()).rstrip())
+            # No new picture: no takeover for the old one; the next try is the normal refresh.
+            store.set_attention(page.index, False)
             store.mark_attempt(page.index, now, error)
             continue
         loops = store.admit_loops(page.index, loops, now, label)
         store.put(page.index, jpeg, now, anim=anim, data=data, loops=loops)
+        store.set_next_change(page.index, next_change)
+        store.set_attention(page.index, attention)
         store.mark_attempt(page.index, now, None)
 
 

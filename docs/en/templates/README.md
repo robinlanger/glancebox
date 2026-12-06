@@ -56,7 +56,7 @@ How much of your AI plan or budget you have used. Provider `claude`: the 5-hour 
 
 ![Preview of the pet page](../../img/templates/pet.png)
 
-A pixel owl that types on a laptop while Claude Code is working and sleeps when it is quiet. It moves on displays that play animations. Needs the Claude usage hook of the `ai` page. [Details](pet.md)
+A pixel owl that shows within seconds whether Claude Code or OpenAI Codex is working, needs you, is done or sleeps, and can come to the front when the agent needs you. It moves on displays that play animations. Needs the `glancebox-agent` hook (or, for working and asleep only, the Claude usage hook of the `ai` page). [Details](pet.md)
 
 ## Transport
 

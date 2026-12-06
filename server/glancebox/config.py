@@ -23,7 +23,7 @@ _TOP_LEVEL_KEYS = {
     "interval", "timezone", "lang", "pages", "custom_pages_dir", "push_key", "time_format",
     "animations",
 }
-_RESERVED_PAGE_KEYS = {"type", "duration", "refresh", "time_format"}
+_RESERVED_PAGE_KEYS = {"type", "duration", "refresh", "time_format", "takeover"}
 _ENV_REF = re.compile(r"^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$")
 MIN_PUSH_KEY_LENGTH = 16
 
@@ -42,6 +42,8 @@ class PageConfig:
     refresh_explicit: bool = False
     # None means: use AppConfig.time_format.
     time_format: str | None = None
+    # Shown instead of the scheduled page while its fetch() reports "_attention".
+    takeover: bool = False
 
 
 @dataclass(frozen=True)
@@ -125,9 +127,12 @@ def _parse_page(index: int, raw: Any, interval: int) -> PageConfig:
     time_format = None
     if "time_format" in raw:
         time_format = _time_format(raw["time_format"], f"{where}: ")
+    takeover = raw.get("takeover", False)
+    if not isinstance(takeover, bool):
+        raise ConfigError(f"{where}: takeover must be true or false, got {takeover!r}")
     options = {k: v for k, v in raw.items() if k not in _RESERVED_PAGE_KEYS}
     return PageConfig(index, page_type, options, duration, refresh, refresh_explicit,
-                      time_format)
+                      time_format, takeover)
 
 
 def load_config(path: Path, defaults: Callable[[dict], dict] | None = None,

@@ -5,7 +5,7 @@ lang: de                  # language for built-in pages (de or en)
 time_format: 24h          # 24h or 12h (AM/PM)
 animations: true          # false turns all animations off
 custom_pages_dir: /config/pages   # your own pages (<type>/page.py + template.html); may be missing
-# push_key: ${GLANCEBOX_PUSH_KEY}   # only needed for pushed data (ai page, provider claude)
+# push_key: ${GLANCEBOX_PUSH_KEY}   # only needed for pushed data (ai page with provider claude, pet)
 
 pages:
   - type: bahn
@@ -50,6 +50,9 @@ pages:
   # - type: ai
   #   provider: claude      # values from Claude Code's status line, needs push_key above
   #   refresh: 30
+  # - type: pet                     # pixel owl: Claude Code / Codex working, needs you, done
+  #   agent: any                    # any, claude or codex; needs push_key and the glancebox-agent hook
+  #   takeover: true                # come to the front while the agent needs you
   - type: url
     url: http://homeserver.lan/status-240
     duration: 15          # show this page for 15 s instead of the default interval

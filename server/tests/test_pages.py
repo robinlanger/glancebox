@@ -165,3 +165,21 @@ def test_strict_page_accepts_per_page_time_format(tmp_path):
     cfg = load_config(p)
     cfg = validate_config(cfg, load_page_types(cfg.pages_dirs))
     assert cfg.pages[0].time_format == "12h"
+
+
+def test_live_poll_is_read_from_the_page(tmp_path):
+    assert write_page(tmp_path, "LIVE_POLL = 3\n")["hooked"].live_poll == 3
+
+
+def test_live_poll_default_is_none(tmp_path):
+    types = write_page(tmp_path, "")
+    assert types["hooked"].live_poll is None and types["url"].live_poll is None
+
+
+@pytest.mark.parametrize("line", [
+    "LIVE_POLL = 1", "LIVE_POLL = 31", "LIVE_POLL = True", "LIVE_POLL = 3.0",
+    'LIVE_POLL = "3"', "LIVE_POLL = None",
+])
+def test_live_poll_must_be_2_to_30(tmp_path, line):
+    with pytest.raises(ConfigError, match="LIVE_POLL"):
+        write_page(tmp_path, line + "\n")

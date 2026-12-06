@@ -52,7 +52,7 @@ gallery:
     caption: 3D-Drucker
     href: templates/printer/
   - img: img/templates/pet.png
-    caption: Claude-Eule
+    caption: Agenten-Eule
     href: templates/pet/
 photo_alt: Vier Fotos des Displays mit Abfahrten, Uptime Kuma, Wetter und Claude-Limits
 photo_caption: Auf dem echten Display.

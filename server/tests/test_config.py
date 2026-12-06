@@ -225,3 +225,16 @@ def test_config_animations_default_true_false_and_rejects_string(tmp_path):
     assert load_config(write(tmp_path, "animations:\n" + base)).animations is True  # empty
     with pytest.raises(ConfigError, match="animations must be true or false"):
         load_config(write(tmp_path, "animations: 'no'\n" + base))
+
+
+def test_takeover_is_a_reserved_page_key(tmp_path):
+    cfg = load_config(write(tmp_path, "pages:\n  - {type: pet, takeover: true}\n"
+                                      "  - {type: clock}\n"))
+    assert [p.takeover for p in cfg.pages] == [True, False]
+    assert "takeover" not in cfg.pages[0].options
+
+
+@pytest.mark.parametrize("value", ["1", "yes-please", "'true'", "[true]", "null"])
+def test_takeover_must_be_a_bool(tmp_path, value):
+    with pytest.raises(ConfigError, match=r"pages\[0\]: takeover must be true or false"):
+        load_config(write(tmp_path, f"pages:\n  - {{type: pet, takeover: {value}}}\n"))

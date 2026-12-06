@@ -56,7 +56,7 @@ Wie viel von deinem KI-Abo oder -Budget verbraucht ist. Anbieter `claude`: das 5
 
 ![Vorschau der Seite pet](../../img/templates/pet.png)
 
-Eine Pixel-Eule, die auf einem Laptop tippt, solange Claude Code arbeitet, und schläft, wenn es ruhig ist. Sie bewegt sich auf Displays, die Animationen abspielen. Braucht den Claude-Nutzungs-Hook der Seite `ai`. [Details](pet.md)
+Eine Pixel-Eule, die innerhalb von Sekunden zeigt, ob Claude Code oder OpenAI Codex arbeitet, dich braucht, fertig ist oder schläft, und die nach vorn kommen kann, wenn der Agent dich braucht. Sie bewegt sich auf Displays, die Animationen abspielen. Braucht den Hook `glancebox-agent` (oder, nur für arbeitet und schläft, den Claude-Nutzungs-Hook der Seite `ai`). [Details](pet.md)
 
 ## Verkehr
 
