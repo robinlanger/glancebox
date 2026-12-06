@@ -16,8 +16,13 @@ number; flashing it is optional. Without the new hook the owl behaves as in 0.10
 
 Checked with server tests, browser tests and tests of the hook scripts. The Codex hook was
 checked only with simulated hook data, not with a real Codex. The PowerShell script
-`glancebox-agent.ps1` has not been run at all yet. Not tested on a display yet: how fast the owl
-changes on the real device and how `takeover` behaves in a mixed playlist.
+`glancebox-agent.ps1` has not been run at all yet.
+
+Measured once on a GeekMagic SmallTV Ultra (firmware 0.10.0) in a mixed playlist with
+`takeover: true`, with simulated hook data: "needs you" was on the display 2.3 s after the
+report, the owl left again 3.8 s after the next tool report, and "done" appeared after 5.2 s.
+No new frame errors, no late loop frames. Not measured: a playlist of only `pet`, and a long
+run.
 
 ### Added
 
